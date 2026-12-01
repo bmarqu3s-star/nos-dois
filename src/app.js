@@ -86,6 +86,12 @@ document.addEventListener("click", async e => {
     case "setkind": { const title = $("#f_title")?.value || "", st = ED.it.status; openEditor(null, t.dataset.kind, { status: st, title, date: ED.it.date }); break; }
     case "setsub": { readForm(); ED.it.sub = t.dataset.sub === "serie" ? "serie" : "filme"; drawEditor(); break; }
     case "fsub": { ui.filmes.sub = t.dataset.sub || ""; ui.filmes.n = 60; render(); break; }
+    case "clearflt": {
+      const k = t.dataset.k, u = ui[k];
+      if (!u) break;
+      ["q", "sub", "g", "dir", "cast", "bairro", "cuis", "t", "y", "art"].forEach(f => { if (f in u) u[f] = ""; });
+      u.n = 60; render(); break;
+    }
     case "edlist": { if (!ED) break; const lid = t.dataset.lid; if (ED.listIds.has(lid)) ED.listIds.delete(lid); else ED.listIds.add(lid); t.setAttribute("aria-pressed", String(ED.listIds.has(lid))); break; }
     case "photourl": { if (!ED) break; readForm(); ED.urlMode = !ED.urlMode; drawEditor(); if (ED.urlMode) setTimeout(() => $("#fPhUrl")?.focus(), 30); break; }
     case "photourlgo": {
@@ -233,7 +239,7 @@ document.addEventListener("input", e => {
   if (t.dataset.fdir !== undefined || t.dataset.fcast !== undefined) { if (t.dataset.fdir !== undefined) ui.filmes.dir = t.value; else ui.filmes.cast = t.value; ui.filmes.n = 60; debouncedList("filme"); return; }
   if (t.dataset.sart !== undefined) { ui.shows.art = t.value; ui.shows.n = 60; debouncedList("show"); return; }
   if (t.dataset.txq !== undefined && TX) { TX.q = t.value; clearTimeout(txT); txT = setTimeout(() => { TX.detail = null; TX.person = null; txLoad(true); }, 450); return; }
-  if (t.id === "listAddQ" && LISTS) { LISTS.q = t.value; drawLists(); const inp = $("#listAddQ"); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } return; }
+  if (t.id === "listAddQ" && LISTS) { LISTS.q = t.value; renderListCands(); return; }
   if (t.dataset.q) { const u = ui[t.dataset.q]; u.q = t.value; u.n = 60; debouncedList(KOF[t.dataset.q]); }
 });
 

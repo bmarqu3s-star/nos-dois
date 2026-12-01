@@ -180,18 +180,12 @@ async function handlePosters(files) {
 
 /* ---------- exportações ---------- */
 async function offerDownload(filename, data) {
-  let dl = null;
-  try { dl = window.claude && (await claude.use("downloads")); } catch (e) { }
-  if (!dl) {
-    try {
-      const blob = new Blob([data], { type: filename.endsWith(".csv") ? "text/csv;charset=utf-8" : "application/json" });
-      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast("Arquivo salvo");
-    } catch (e) { toast("Não foi possível salvar o arquivo"); }
-    return;
-  }
-  try { await dl.save({ filename, data }); toast("Arquivo salvo"); } catch (e) { if (!e || e.code !== "declined") toast("Não foi possível salvar o arquivo"); }
+  try {
+    const blob = new Blob([data], { type: filename.endsWith(".csv") ? "text/csv;charset=utf-8" : "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("Arquivo salvo");
+  } catch (e) { toast("Não foi possível salvar o arquivo"); }
 }
 async function exportBackup() {
   toast("Preparando backup…");

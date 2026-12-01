@@ -88,18 +88,12 @@ function badgeHTML(i) {
   return `<span class="badge b-sticker"><span>${fmt(i.rating)}</span></span>`;
 }
 
-const gfURL = l => "https://fonts.googleapis.com/css2?" + [...new Set(l)].map(f => "family=" + f).join("&") + "&display=swap";
-function loadFonts(key, list) {
-  if (document.getElementById("gf-" + key)) return;
-  const l = document.createElement("link"); l.id = "gf-" + key; l.rel = "stylesheet"; l.href = gfURL(list); document.head.appendChild(l);
-}
 function applyTheme() {
   const t = CUR, r = document.documentElement, v = { ...DEF, ...t.v, serif: t.serif, sans: t.sans };
   Object.keys(v).forEach(k => r.style.setProperty("--" + k, v[k]));
   r.style.colorScheme = "light";
   r.style.setProperty("--showT", "#8A5A00"); r.style.setProperty("--onShow", "#FFF7E0");
   const tc = $("#tc"); if (tc) tc.setAttribute("content", t.v.chrome || t.v.bg);
-  loadFonts(t.id, t.gf);
   S.theme = t.id;
   renderShell(); render();
 }
@@ -317,6 +311,7 @@ function flushSave() {
   dbWrite("kv", s => s.put(JSON.parse(JSON.stringify(S)), "state"));
 }
 function save(dirtyId) {
+  if (typeof invalidatePlaces === "function") invalidatePlaces();
   if (dirtyId) markDirty(dirtyId);
   savePending = true;
   clearTimeout(saveTimer);

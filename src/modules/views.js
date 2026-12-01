@@ -57,7 +57,8 @@ function renderShell() {
   $("#topBrand").innerHTML = brandHTML(CUR, 24);
   $("#side").innerHTML = `<div class="brand">${brandHTML(CUR, 30)}</div><div class="tagl">cinema, mesa &amp; eventos de ${esc(S.names[0])} e ${esc(S.names[1])}</div>` +
     NAV.filter(n => n[0] !== "ajustes").map(n => `<button class="nv" data-act="nav" data-sec="${n[0]}" ${ui.sec === n[0] ? 'aria-current="page"' : ""}>${ico(n[3], 20)}${n[2]}</button>`).join("") +
-    `<div class="spacer"></div><button class="nv" data-act="nav" data-sec="ajustes" ${ui.sec === "ajustes" ? 'aria-current="page"' : ""}>${ico("sliders", 20)}Ajustes</button>`;
+    `<div class="spacer"></div><span id="syncBadgeDesk" class="sync-pill" style="margin:0 10px 8px;align-self:flex-start" hidden></span><button class="nv" data-act="nav" data-sec="ajustes" ${ui.sec === "ajustes" ? 'aria-current="page"' : ""}>${ico("sliders", 20)}Ajustes</button>`;
+  if (typeof updateSyncBadge === "function") updateSyncBadge();
   $("#topSec").textContent = NAV.find(n => n[0] === ui.sec)[2];
   const fab = $("#fab"); fab.innerHTML = ico("plus", 26); fab.hidden = !["filmes", "rest", "eventos", "agenda"].includes(ui.sec);
 }
@@ -69,7 +70,7 @@ function go(sec, to) {
   window.scrollTo(0, 0); { const mv = $("#view"); if (mv) mv.scrollTop = 0; }
 }
 function render() {
-  _plMemo = null;
+  invalidatePlaces();
   const isMap = ui.sec === "rest" && ui.rest.sec === "mapa";
   if (!isMap) unmountRestMap();
   const v = $("#view");
@@ -219,9 +220,10 @@ function viewCollection(kind) {
     const body = u.sec === "mapa" ? restMapHTML() : u.sec === "ranking" ? rankingHTML() : suggestHTML();
     return HEAD + restTabs() + body;
   }
+  const hasFlt = Boolean(u.q || u.sub || u.g || u.dir || u.cast || u.bairro || u.cuis || u.t || u.y || u.art);
   return HEAD + (kind === "rest" ? restTabs() : "") + `
   ${isS ? eventDayPanel() + showStats() : ""}
-  <div class="toolbar"><div class="seg">${chips.map(x => `<button class="chip" data-act="chip" data-k="${k}" data-st="${x[0]}" aria-pressed="${u.st === x[0]}">${x[1]}<b>${c[x[0]]}</b></button>`).join("")}${pend}</div>
+  <div class="toolbar"><div class="seg">${chips.map(x => `<button class="chip" data-act="chip" data-k="${k}" data-st="${x[0]}" aria-pressed="${u.st === x[0]}">${x[1]}<b>${c[x[0]]}</b></button>`).join("")}${pend}${hasFlt ? `<button type="button" class="link" data-act="clearflt" data-k="${k}" style="margin-left:6px">Limpar filtros</button>` : ""}</div>
   <div class="tb-right"><input type="search" placeholder="Buscar…" value="${esc(u.q)}" data-q="${k}" aria-label="Buscar">${isF ? genreSel(u.g) : ""}<select data-sort="${k}" aria-label="Ordenar">${sorts.map(s => `<option value="${s[0]}" ${u.sort === s[0] ? "selected" : ""}>${s[1]}</option>`).join("")}</select></div></div>
   ${isF ? filmFilters(u) : isS ? showFilters(u) : restFilters(u)}
   <div id="list">${listHTML(kind)}</div>`;

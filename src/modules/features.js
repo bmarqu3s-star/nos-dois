@@ -1,7 +1,7 @@
 /* ---------- Etapa 3: Mapa Leaflet, Roleta, Retrospectiva, Card Compartilhável, .ics e Rewatches ---------- */
 
 /* 1. Mapa interativo de restaurantes (Leaflet lazy) */
-let LEAFLET_P = null, REST_MAP = null, REST_LAYER = null, USER_MARKER = null;
+let LEAFLET_P = null, REST_MAP = null, REST_LAYER = null;
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (LEAFLET_P) return LEAFLET_P;
@@ -21,7 +21,7 @@ function loadLeaflet() {
   return LEAFLET_P;
 }
 function unmountRestMap() {
-  if (REST_MAP) { try { REST_MAP.remove(); } catch (e) { } REST_MAP = null; REST_LAYER = null; USER_MARKER = null; }
+  if (REST_MAP) { try { REST_MAP.remove(); } catch (e) { } REST_MAP = null; REST_LAYER = null; }
 }
 function mapFilteredPlaces() {
   const f = ui.map;
@@ -71,7 +71,7 @@ async function mountRestMap() {
     }).addTo(REST_MAP);
     REST_LAYER = L.layerGroup().addTo(REST_MAP);
     if (f.user) {
-      USER_MARKER = L.circleMarker([f.user.lat, f.user.lon], { radius: 9, fillColor: "#2A0F18", color: "#FBF3DC", weight: 3, fillOpacity: 1 }).addTo(REST_LAYER).bindPopup("<b>Vocês estão aqui</b>");
+      L.circleMarker([f.user.lat, f.user.lon], { radius: 9, fillColor: "#2A0F18", color: "#FBF3DC", weight: 3, fillOpacity: 1 }).addTo(REST_LAYER).bindPopup("<b>Vocês estão aqui</b>");
     }
     const bounds = [];
     for (const p of list.slice(0, 600)) {
@@ -523,6 +523,18 @@ function openLists(activeId = null) {
   drawLists();
   setTimeout(() => ov.querySelector('[data-act="featclose"]')?.focus(), 20);
 }
+function listCandsHTML(cur) {
+  const qn = norm((LISTS && LISTS.q) || "");
+  if (qn.length < 2) return "";
+  const cands = S.items.filter(i => !(cur.ids || []).includes(i.id) && norm(i.title + " " + (i.where || "") + " " + (i.cuisine || "")).includes(qn)).slice(0, 8);
+  return cands.length ? `<div class="osmhits" style="margin:-6px 0 14px">${cands.map(c => `<button type="button" class="osmhit" data-act="listadditem" data-lid="${cur.id}" data-id="${c.id}"><b>${esc(c.title)}</b><small>${esc([itemKindLabel(c), c.year || c.cuisine || c.etype, c.where].filter(Boolean).join(" · "))}</small></button>`).join("")}</div>` : "";
+}
+function renderListCands() {
+  const host = $("#listCands");
+  if (!host || !LISTS || !LISTS.activeId) return;
+  const cur = (S.lists || []).find(x => x.id === LISTS.activeId);
+  if (cur) host.innerHTML = listCandsHTML(cur);
+}
 function drawLists() {
   const L = LISTS, ov = $("#feat"); if (!L || !ov) return;
   const lists = S.lists || [];
@@ -531,14 +543,12 @@ function drawLists() {
     if (!cur) { L.activeId = null; return drawLists(); }
     const byId = new Map(S.items.map(i => [i.id, i]));
     const members = (cur.ids || []).map(id => byId.get(id)).filter(Boolean);
-    const qn = norm(L.q);
-    const cands = qn.length >= 2 ? S.items.filter(i => !(cur.ids || []).includes(i.id) && norm(i.title + " " + (i.where || "") + " " + (i.cuisine || "")).includes(qn)).slice(0, 8) : [];
     const rows = members.map(it => `<div class="attrow"><span class="tag ${it.kind === "rest" ? "rest" : it.kind === "show" ? "show" : ""}" style="flex:none">${esc(itemKindLabel(it))}</span><button type="button" class="attn" data-act="retroopen" data-id="${it.id}">${esc(it.title)}${it.rating != null ? ` · ★ ${fmt(it.rating)}` : ""}</button><button type="button" class="x" data-act="listrmitem" data-lid="${cur.id}" data-id="${it.id}" aria-label="Remover da lista">✕</button></div>`).join("");
     ov.innerHTML = `<div class="sheet wide">
       <div class="m-head"><div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn sm" data-act="listback">‹ Listas</button><h2>${esc(cur.name)}</h2></div><button type="button" class="x" data-act="featclose" aria-label="Fechar">✕</button></div>
       ${cur.desc ? `<p class="muted" style="margin:-4px 0 14px">${esc(cur.desc)}</p>` : ""}
       <div class="fld"><label class="f" for="listAddQ">Adicionar item à lista</label><input type="search" id="listAddQ" value="${esc(L.q)}" placeholder="Buscar filme, série, restaurante ou evento…"></div>
-      ${cands.length ? `<div class="osmhits" style="margin:-6px 0 14px">${cands.map(c => `<button type="button" class="osmhit" data-act="listadditem" data-lid="${cur.id}" data-id="${c.id}"><b>${esc(c.title)}</b><small>${esc([itemKindLabel(c), c.year || c.cuisine || c.etype, c.where].filter(Boolean).join(" · "))}</small></button>`).join("")}</div>` : ""}
+      <div id="listCands">${listCandsHTML(cur)}</div>
       <div class="card2" style="margin:0 0 12px"><h3>Itens (${members.length})</h3>${rows || '<p class="muted" style="font-size:13.5px;margin-top:8px">Nenhum item nesta lista ainda. Use a busca acima ou marque a lista ao editar um registro.</p>'}</div>
       <div class="acts"><button type="button" class="btn danger" data-act="listdel" data-lid="${cur.id}">Excluir lista</button><span class="grow"></span><button type="button" class="btn" data-act="featclose">Fechar</button></div>
     </div>`;

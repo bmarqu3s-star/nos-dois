@@ -6,7 +6,10 @@ const CUISINE_GROUPS = [
 ];
 const WANT = [["Sushi", /japon|sushi|temaki|yakisoba/], ["Pizza", /pizz/], ["Hambúrguer", /hamb|burger/], ["Massa", /ital|massa|pizz/], ["Churrasco", /churr|carne|grill|barbec|steak/], ["Brasileira", /brasil|mineir|regional|buffet|self/], ["Árabe", /arab/], ["Café e doces", /caf|padar|doce|sobrem|sorvet|confeit/], ["Drinks", /\bbar\b|coquet|drink|pub|cervej|speak|vinho/], ["Vegetariana", /veg/], ["Frutos do mar", /frutos|peixe|marisc/]];
 const plKey = i => i.osm ? "o" + i.osm.id : "t" + norm(i.title) + "|" + norm(i.where || "");
+let _placesMemo = null, _plMemo = null;
+function invalidatePlaces() { _placesMemo = null; _plMemo = null; }
 function places() {
+  if (_placesMemo) return _placesMemo;
   const m = new Map();
   for (const i of S.items) { if (i.kind !== "rest") continue; const k = plKey(i); let p = m.get(k); if (!p) m.set(k, p = { key: k, items: [] }); p.items.push(i); }
   for (const p of m.values()) {
@@ -17,9 +20,8 @@ function places() {
     p.avg = p.rated.length ? avg(p.rated.map(i => i.rating)) : null; p.last = p.visits.map(i => i.date || "").sort().pop() || "";
     p.hours = p.hr || (p.osm && p.osm.hr) || ""; p.open = (p.visits.slice().sort((a, b) => (b.date || "").localeCompare(a.date || ""))[0] || by[0]);
   }
-  return m;
+  return (_placesMemo = m);
 }
-let _plMemo = null;
 const plCounts = () => _plMemo || (_plMemo = (() => { const c = new Map(); for (const i of S.items) if (i.kind === "rest" && i.status === "visto") { const k = plKey(i); c.set(k, (c.get(k) || 0) + 1); } return c; })());
 function ohPill(p) {
   const o = ohState(p.hours); if (!o.known) return `<span class="pill na">horário não informado</span>`;

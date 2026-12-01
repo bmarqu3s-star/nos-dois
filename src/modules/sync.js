@@ -4,14 +4,14 @@ const FB_V = "10.14.1";
 const SY = {
   F: null, app: null, auth: null, fs: null, user: null, uid: "", cid: null, couple: null,
   err: "", msg: "", busy: false, loading: null, unsub: [],
-  sig: {}, isig: {}, aup: {}, namesSig: "",
-  dirty: new Set(), dirtyImgs: new Set(), fullScan: false,
+  sig: {}, isig: {}, aup: {}, namesSig: "", listsSig: "",
+  dirty: new Set(), dirtyImgs: new Set(), pendingDeletes: new Set(), fullScan: false,
   lastPullItems: 0, lastPullImgs: 0, last: 0, code: "", invite: null, pendingInvite: ""
 };
 const syPersist = () => dbWrite("kv", s => s.put({
   cid: SY.cid, uid: SY.uid, sig: SY.sig, isig: SY.isig, aup: SY.aup,
-  dirty: [...SY.dirty], dirtyImgs: [...SY.dirtyImgs], fullScan: SY.fullScan,
-  lastPullItems: SY.lastPullItems, lastPullImgs: SY.lastPullImgs, namesSig: SY.namesSig
+  dirty: [...SY.dirty], dirtyImgs: [...SY.dirtyImgs], pendingDeletes: [...SY.pendingDeletes], fullScan: SY.fullScan,
+  lastPullItems: SY.lastPullItems, lastPullImgs: SY.lastPullImgs, namesSig: SY.namesSig, listsSig: SY.listsSig
 }, "sync"));
 
 async function syLoadState() {
@@ -21,10 +21,12 @@ async function syLoadState() {
       SY.cid = v.cid || null; SY.uid = v.uid || ""; SY.sig = v.sig || {}; SY.isig = v.isig || {}; SY.aup = v.aup || {};
       SY.dirty = new Set(v.dirty || []);
       SY.dirtyImgs = new Set(v.dirtyImgs || []);
+      SY.pendingDeletes = new Set(v.pendingDeletes || []);
       SY.fullScan = v.fullScan !== undefined ? !!v.fullScan : !Array.isArray(v.dirty);
       SY.lastPullItems = v.lastPullItems ?? v.lastPull ?? 0;
       SY.lastPullImgs = v.lastPullImgs ?? v.lastPull ?? 0;
       SY.namesSig = v.namesSig || "";
+      SY.listsSig = v.listsSig || "";
     } else {
       SY.fullScan = true;
     }
@@ -46,7 +48,7 @@ function syPendingCount() {
     for (const it of S.items) if (syncable(it) && SY.sig[it.id] !== sigOf(it)) n++;
     return n;
   }
-  let n = SY.dirtyImgs.size;
+  let n = SY.dirtyImgs.size + SY.pendingDeletes.size;
   if (SY.dirty.size) {
     const byId = new Map(S.items.map(i => [i.id, i]));
     for (const id of SY.dirty) {
@@ -57,15 +59,18 @@ function syPendingCount() {
   return n;
 }
 function updateSyncBadge() {
-  const b = $("#syncBadge");
-  if (!b) return;
-  if (!SY.cid) { b.hidden = true; return; }
-  const pending = SY.dirty.size > 0 || SY.dirtyImgs.size > 0 || SY.fullScan;
-  if (SY.busy) { b.hidden = false; b.textContent = "Sincronizando…"; b.dataset.st = "busy"; }
-  else if (!navigator.onLine) { b.hidden = false; b.textContent = pending ? "Offline · pendente" : "Offline"; b.dataset.st = "off"; }
-  else if (SY.err) { b.hidden = false; b.textContent = "Erro no sync"; b.dataset.st = "err"; }
-  else if (pending && syPendingCount() > 0) { b.hidden = false; b.textContent = "Pendente…"; b.dataset.st = "wait"; }
-  else { b.hidden = true; b.dataset.st = ""; }
+  const badges = [$("#syncBadge"), $("#syncBadgeDesk")].filter(Boolean);
+  if (!badges.length) return;
+  const pending = SY.dirty.size > 0 || SY.dirtyImgs.size > 0 || SY.pendingDeletes.size > 0 || SY.fullScan;
+  let txt = "", st = "", hide = !SY.cid;
+  if (!hide) {
+    if (SY.busy) { txt = "Sincronizando…"; st = "busy"; }
+    else if (!navigator.onLine) { txt = pending ? "Offline · pendente" : "Offline"; st = "off"; }
+    else if (SY.err) { txt = "Erro no sync"; st = "err"; }
+    else if (pending && syPendingCount() > 0) { txt = "Pendente…"; st = "wait"; }
+    else hide = true;
+  }
+  badges.forEach(b => { b.hidden = hide; b.textContent = txt; b.dataset.st = st; });
 }
 addEventListener("online", () => { if (SY.cid) syncSoon(500); updateSyncBadge(); });
 addEventListener("offline", () => updateSyncBadge());
@@ -89,7 +94,7 @@ function stopSync() { SY.unsub.forEach(f => { try { f(); } catch (e) { } }); SY.
 async function syAuth(user) {
   stopSync(); SY.user = user; SY.err = "";
   if (!user) { syUi(); return; }
-  if (SY.uid && SY.uid !== user.uid) { SY.sig = {}; SY.isig = {}; SY.aup = {}; SY.dirty.clear(); SY.dirtyImgs.clear(); SY.fullScan = true; SY.lastPullItems = 0; SY.lastPullImgs = 0; SY.cid = null; SY.namesSig = ""; }
+  if (SY.uid && SY.uid !== user.uid) { SY.sig = {}; SY.isig = {}; SY.aup = {}; SY.dirty.clear(); SY.dirtyImgs.clear(); SY.pendingDeletes.clear(); SY.fullScan = true; SY.lastPullItems = 0; SY.lastPullImgs = 0; SY.cid = null; SY.namesSig = ""; SY.listsSig = ""; }
   SY.uid = user.uid;
   try {
     const { doc, getDoc } = SY.F;
@@ -105,7 +110,7 @@ async function syStart(cid) {
   const { doc, collection, query, where, onSnapshot, Timestamp, updateDoc } = SY.F, fs = SY.fs, cref = doc(fs, "couples", cid);
   SY.cid = cid; SY.uid = SY.user.uid; syPersist();
   const bad = e => { SY.err = syErr(e); syUi(); };
-  SY.unsub.push(onSnapshot(cref, s => { if (!s.exists()) return; SY.couple = s.data(); syNamesIn(); syUi(); }, bad));
+  SY.unsub.push(onSnapshot(cref, s => { if (!s.exists()) return; SY.couple = s.data(); syNamesIn(); syListsIn(); syUi(); }, bad));
   updateDoc(cref, { ["people." + SY.user.uid]: { n: SY.user.displayName || "", e: SY.user.email || "" } }).catch(() => { });
   const sinceItems = Timestamp.fromMillis(Math.max(0, SY.lastPullItems - 60000));
   const sinceImgs = Timestamp.fromMillis(Math.max(0, SY.lastPullImgs - 60000));
@@ -168,6 +173,12 @@ function syNamesIn() {
   if (rs === ns) { SY.namesSig = ns; return; }
   if (ns === SY.namesSig) { S.names = c.names; SY.namesSig = rs; save(); syRender(); } else syncSoon(1500);
 }
+function syListsIn() {
+  const c = SY.couple; if (!c || !Array.isArray(c.lists)) return;
+  const ls = JSON.stringify(S.lists || []), rs = JSON.stringify(c.lists);
+  if (rs === ls) { SY.listsSig = ls; return; }
+  if (ls === SY.listsSig || !(S.lists || []).length) { S.lists = c.lists; SY.listsSig = rs; save(); syRender(); } else syncSoon(1500);
+}
 let syTimer = null;
 function syncSoon(ms = 2500) { updateSyncBadge(); if (!SY.cid || !SY.user || !SY.F) return; clearTimeout(syTimer); syTimer = setTimeout(syPush, ms); }
 async function syPush() {
@@ -220,33 +231,46 @@ async function syPush() {
       }
     }
 
+    for (const id of [...SY.pendingDeletes]) {
+      ops.push({ ref: doc(fs, "couples", cid, "items", id), data: { del: true, j: "", u: serverTimestamp(), by: SY.user.uid }, k: "del", id, h: null });
+      if (SY.isig[id] !== undefined) ops.push({ ref: doc(fs, "couples", cid, "imgs", id), data: { del: true, d: "", u: serverTimestamp() }, k: "isig", id, h: null });
+    }
+
     for (let i = 0; i < ops.length; i += 300) {
       const part = ops.slice(i, i + 300), b = writeBatch(fs);
       part.forEach(o => b.set(o.ref, o.data));
       await b.commit();
       part.forEach(o => {
         if (o.k === "sig") { SY.sig[o.id] = o.h; SY.dirty.delete(o.id); }
+        else if (o.k === "del") { delete SY.sig[o.id]; SY.pendingDeletes.delete(o.id); }
         else if (o.h) { SY.isig[o.id] = o.h; SY.dirtyImgs.delete(o.id); }
         else { delete SY.isig[o.id]; SY.dirtyImgs.delete(o.id); }
       });
     }
     SY.fullScan = false;
-    const ns = JSON.stringify(S.names);
-    if (SY.namesSig !== ns && SY.couple && JSON.stringify(SY.couple.names) !== ns) { await updateDoc(doc(fs, "couples", cid), { names: S.names }).catch(() => { }); }
-    SY.namesSig = ns;
+    const ns = JSON.stringify(S.names), ls = JSON.stringify(S.lists || []), metaUpd = {};
+    if (SY.namesSig !== ns && SY.couple && JSON.stringify(SY.couple.names) !== ns) metaUpd.names = S.names;
+    if (SY.listsSig !== ls && SY.couple && JSON.stringify(SY.couple.lists || []) !== ls) metaUpd.lists = S.lists || [];
+    if (Object.keys(metaUpd).length) { await updateDoc(doc(fs, "couples", cid), metaUpd).catch(() => { }); }
+    SY.namesSig = ns; SY.listsSig = ls;
     SY.last = Date.now(); syPersist();
   } catch (e) { SY.err = syErr(e); }
   SY.busy = false; syUi();
 }
 function syncDelete(id) {
   SY.dirty.delete(id); SY.dirtyImgs.delete(id);
-  if (!SY.cid || !SY.user || !SY.F || SY.sig[id] === undefined) return;
+  if (!SY.cid || SY.sig[id] === undefined) return;
+  SY.pendingDeletes.add(id);
+  syPersist();
+  if (!SY.user || !SY.F || !navigator.onLine) { updateSyncBadge(); return; }
   const { doc, writeBatch, serverTimestamp } = SY.F, b = writeBatch(SY.fs);
   b.set(doc(SY.fs, "couples", SY.cid, "items", id), { del: true, j: "", u: serverTimestamp(), by: SY.user.uid });
   if (SY.isig[id] !== undefined) b.set(doc(SY.fs, "couples", SY.cid, "imgs", id), { del: true, d: "", u: serverTimestamp() });
-  b.commit().catch(() => { }); delete SY.sig[id]; delete SY.isig[id]; syPersist();
+  b.commit().then(() => {
+    delete SY.sig[id]; delete SY.isig[id]; SY.pendingDeletes.delete(id); syPersist(); updateSyncBadge();
+  }).catch(() => { updateSyncBadge(); });
 }
-function syReset() { SY.sig = {}; SY.isig = {}; SY.aup = {}; SY.dirty.clear(); SY.dirtyImgs.clear(); SY.fullScan = true; SY.lastPullItems = 0; SY.lastPullImgs = 0; SY.namesSig = ""; syPersist(); }
+function syReset() { SY.sig = {}; SY.isig = {}; SY.aup = {}; SY.dirty.clear(); SY.dirtyImgs.clear(); SY.pendingDeletes.clear(); SY.fullScan = true; SY.lastPullItems = 0; SY.lastPullImgs = 0; SY.namesSig = ""; SY.listsSig = ""; syPersist(); }
 async function syIn() {
   try { await syLoad(); const { GoogleAuthProvider, signInWithPopup } = SY.F; await signInWithPopup(SY.auth, new GoogleAuthProvider()); }
   catch (e) { if (!/popup-closed|cancelled-popup/.test((e && e.code) || "")) { SY.err = syErr(e); syUi(); } }
@@ -308,8 +332,8 @@ function syncCard() {
     const ppl = c && c.people ? Object.values(c.people) : [], n = c && c.members ? c.members.length : 1;
     const pend = SY.F && ui.sec === "ajustes" ? syPendingCount() : 0;
     b = `<p style="font-size:14px;margin:0 0 6px">${n >= 2 ? "Conectados" : "Conectado"}: ${ppl.map(p => `<b>${esc(p.n || p.e)}</b>`).join(" e ") || `<b>${esc(u.email || "")}</b>`}</p>
-    <p class="muted" style="font-size:13px;margin:0">${n < 2 ? "Falta a outra pessoa: gere um convite abaixo. " : ""}${navigator.onLine ? (pend ? `${pend} alterações a enviar.` : "Tudo sincronizado.") : "Sem internet: sincroniza quando voltar."}${SY.last ? " Última troca " + new Date(SY.last).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + "." : ""}</p>
-    <div class="btns">${n < 2 ? btn("syinvite", "Convidar", "primary") : btn("syinvite", "Novo convite")}${btn("synow", "Sincronizar agora")}${btn("syout", "Sair")}</div>
+    <p class="muted" style="font-size:13px;margin:0">${n < 2 ? "Falta a outra pessoa: gere um convite abaixo. " : "Espaço completo (2 pessoas). "}${navigator.onLine ? (pend ? `${pend} alterações a enviar.` : "Tudo sincronizado.") : "Sem internet: sincroniza quando voltar."}${SY.last ? " Última troca " + new Date(SY.last).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + "." : ""}</p>
+    <div class="btns">${n < 2 ? btn("syinvite", "Convidar", "primary") : ""}${btn("synow", "Sincronizar agora")}${btn("syout", "Sair")}</div>
     ${SY.invite ? `<div class="out" style="margin-top:10px"><b>Link do convite</b> (vale 7 dias, uma pessoa só):<br><span style="overflow-wrap:anywhere">${esc(SY.invite.url)}</span><br>Código: <b>${esc(SY.invite.code)}</b><div class="btns" style="margin-top:8px">${btn("sycopy", "Copiar link")}</div></div>` : ""}`;
   }
   return `<div class="card2" id="syncCard"><h3>Sincronizar entre os dois</h3>${SY.msg ? `<p style="font-size:14px">${esc(SY.msg)}</p>` : ""}${SY.err && SY.F ? `<p class="warn" style="margin:8px 0">${esc(SY.err)}</p>` : ""}${b}<p class="attr">Fotos grandes demais e itens importados em lote que ninguém mexeu não sobem (dá para importar de novo em cada aparelho).</p></div>`;
