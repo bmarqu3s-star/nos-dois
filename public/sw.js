@@ -1,5 +1,5 @@
 /* Nós Dois — service worker. A versão do cache é carimbada pelo build (scripts/build.mjs). */
-const VERSION = "nos-dois-715a476c47";
+const VERSION = "nos-dois-a42e82b763";
 const EXT = "nos-dois-externos";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "favicon.svg", "icons/icon-192.png", "icons/icon-512.png"];
 

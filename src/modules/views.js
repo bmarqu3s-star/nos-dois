@@ -10,6 +10,12 @@ function eventDayPanel() {
 }
 
 function phHTML(i, cls = "poster") {
+  if (i.kind === "rest") {
+    const ct = cuisineTheme(i.cuisine);
+    const shortC = (i.cuisine || i.where || "").split(",")[0].trim().slice(0, 16);
+    if (cls === "thumb") return `<div class="${cls} ph" style="background:linear-gradient(145deg,${ct.g[0]},${ct.g[1]})"><span style="font-size:20px;line-height:1">${ct.emoji}</span></div>`;
+    return `<div class="${cls} ph ph-col" style="background:linear-gradient(145deg,${ct.g[0]},${ct.g[1]})">${ico("fork", 110)}<span class="ph-emoji">${ct.emoji}</span>${shortC ? `<span class="ph-sub">${esc(shortC)}</span>` : ""}</div>`;
+  }
   const g = CUR.gr[hash(i.title + i.kind) % CUR.gr.length];
   const ini = (i.title || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
   return `<div class="${cls} ph" style="background:linear-gradient(145deg,${g[0]},${g[1]})">${ico(kIcon(i.kind), 120)}${esc(ini)}</div>`;
@@ -17,11 +23,12 @@ function phHTML(i, cls = "poster") {
 function card(i) {
   const media = hasImg(i.id) ? imgTag(i.id, "poster") : phHTML(i);
   const rwN = i.kind === "filme" && (i.rewatches || []).length ? i.rewatches.length : 0;
+  const serChip = isSeries(i) ? (i.progress ? `Série · ${i.progress}` : "Série") : "";
   const lb = i.kind === "show"
     ? [i.etype, attMeta(i, "ticket").length ? "ingresso" : "", attMeta(i, "lineup").length ? "line-up" : ""].filter(Boolean).map((x, k) => `<span class="lbchip" style="top:${8 + k * 26}px">${esc(x)}</span>`).join("")
     : i.kind === "rest"
       ? ((plCounts().get(plKey(i)) || 0) > 1 ? `<span class="lbchip">${plCounts().get(plKey(i))} visitas</span>` : "")
-      : [rwN ? `↻ ${rwN + 1}x` : "", i.lbRating ? `★ ${fmt(i.lbRating)}` : (i.lbRank ? `#${i.lbRank} · ${i.lbDecade}` : "")].filter(Boolean).map((x, k) => `<span class="lbchip" style="top:${8 + k * 26}px">${esc(x)}</span>`).join("");
+      : [serChip, rwN ? `↻ ${rwN + 1}x` : "", i.lbRating ? `★ ${fmt(i.lbRating)}` : (i.lbRank ? `#${i.lbRank} · ${i.lbDecade}` : "")].filter(Boolean).map((x, k) => `<span class="lbchip" style="top:${8 + k * 26}px">${esc(x)}</span>`).join("");
   const sub = i.kind === "filme" ? [i.year, firstDir(i.director)].filter(Boolean).join(" · ") : i.kind === "show" ? [i.where, i.city].filter(Boolean).join(" · ") : [i.cuisine, i.where].filter(Boolean).join(" · ");
   const gen = i.kind === "filme" && i.genre ? i.genre.split(",").slice(0, 2).map(x => x.trim()).join(" · ") : "";
   const cdn = i.kind === "show" && i.date && i.status === "quero" ? (() => { const n = dayDiff(i.date); return n > 0 ? "em " + n + (n === 1 ? " dia" : " dias") : n === 0 ? "é hoje!" : (i.dateEnd && i.dateEnd >= todayStr() ? "acontecendo" : "já passou"); })() : "";
@@ -75,14 +82,15 @@ function viewHome() {
   const its = S.items, films = its.filter(i => i.kind === "filme"), rests = its.filter(i => i.kind === "rest"), shows = its.filter(i => i.kind === "show");
   const fv = films.filter(i => i.status === "visto"), rv = rests.filter(i => i.status === "visto"), sv = shows.filter(i => i.status === "visto");
   const fa = avg(fv.filter(i => i.rating != null).map(i => i.rating)), ra = avg(rv.filter(i => i.rating != null).map(i => i.rating)), sa = avg(sv.filter(i => i.rating != null).map(i => i.rating));
-  const hero = `<div class="hero"><div class="hsym">${symbol(CUR.id, 46)}</div><p class="eyebrow">${esc(S.names[0])} &amp; ${esc(S.names[1])}</p><h1>Nossas noites, <em>registradas.</em></h1>${its.length ? `<div class="btns2" style="margin-top:14px"><button class="btn primary" data-act="roulopen0" data-k="all">${ico("dice", 18)} O que vamos fazer hoje?</button><button class="btn" data-act="retro">${ico("spark", 18)} Nosso Ano</button></div>` : ""}</div>`;
+  const hero = `<div class="hero"><div class="hsym">${symbol(CUR.id, 46)}</div><p class="eyebrow">${esc(S.names[0])} &amp; ${esc(S.names[1])}</p><h1>Nossas noites, <em>registradas.</em></h1>${its.length ? `<div class="btns2" style="margin-top:14px"><button class="btn primary" data-act="roulopen0" data-k="all">${ico("dice", 18)} O que vamos fazer hoje?</button><button class="btn" data-act="retro">${ico("spark", 18)} Nosso Ano</button><button class="btn" data-act="listsopen">${ico("list", 18)} Listas${(S.lists || []).length ? ` (${S.lists.length})` : ""}</button></div>` : ""}</div>`;
   if (!its.length) return hero + `<div class="empty"><h2>Vamos começar o diário de vocês</h2><p class="muted">Importe seus filmes do Letterboxd ou registre o primeiro programa a dois.</p><ol class="steps" style="text-align:left;max-width:440px;margin:18px auto 0"><li>Importe o ZIP (ou os CSVs) exportado do Letterboxd.</li><li>Avaliem juntos cada filme e cada restaurante: nota, onde e quando.</li><li>Programem os próximos na Agenda.</li></ol><div class="acts"><button class="btn primary" data-act="nav" data-sec="ajustes" data-to="sec-imp">Importar do Letterboxd</button><button class="btn" data-act="add">Adicionar manualmente</button></div></div>`;
-  const stats = `<div class="stats"><div class="stat film"><div class="n">${fv.length}</div><div class="l">filmes vistos</div></div><div class="stat film"><div class="n">${fa != null ? fa.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos filmes</div></div><div class="stat food"><div class="n">${rv.length}</div><div class="l">restaurantes visitados</div></div><div class="stat food"><div class="n">${ra != null ? ra.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos restaurantes</div></div><div class="stat show"><div class="n">${sv.length}</div><div class="l">eventos vividos</div></div><div class="stat show"><div class="n">${sa != null ? sa.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos eventos</div></div></div>`;
+  const hasSer = fv.some(isSeries);
+  const stats = `<div class="stats"><div class="stat film"><div class="n">${fv.length}</div><div class="l">${hasSer ? "filmes e séries vistos" : "filmes vistos"}</div></div><div class="stat film"><div class="n">${fa != null ? fa.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos filmes</div></div><div class="stat food"><div class="n">${rv.length}</div><div class="l">restaurantes visitados</div></div><div class="stat food"><div class="n">${ra != null ? ra.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos restaurantes</div></div><div class="stat show"><div class="n">${sv.length}</div><div class="l">eventos vividos</div></div><div class="stat show"><div class="n">${sa != null ? sa.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos eventos</div></div></div>`;
   const today = todayStr();
   const next = its.filter(i => i.status === "quero" && i.date && i.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
   const toRate = its.filter(i => i.status === "visto" && i.rating == null);
   let panels = "";
-  panels += next ? `<div class="panel cta"><div><p class="eyebrow">Próximo programa</p><h2>${esc(next.title)}</h2><p class="muted">${KNAME[next.kind]} · ${toDate(next.date).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}${next.where ? " · " + esc(next.where) : ""}</p></div><div class="btnrow"><button class="btn" data-act="ics" data-id="${next.id}" title="Adicionar ao calendário">${ico("cal", 16)} .ics</button><button class="btn" data-act="open" data-id="${next.id}">Ver detalhes</button></div></div>` :
+  panels += next ? `<div class="panel cta"><div><p class="eyebrow">Próximo programa</p><h2>${esc(next.title)}</h2><p class="muted">${itemKindLabel(next)} · ${toDate(next.date).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })}${next.where ? " · " + esc(next.where) : ""}</p></div><div class="btnrow"><button class="btn" data-act="ics" data-id="${next.id}" title="Adicionar ao calendário">${ico("cal", 16)} .ics</button><button class="btn" data-act="open" data-id="${next.id}">Ver detalhes</button></div></div>` :
     `<div class="panel cta"><div><p class="eyebrow">Próximo programa</p><h3>Nada marcado ainda</h3><p class="muted">Programem o próximo filme, jantar ou evento.</p></div><button class="btn primary" data-act="nav" data-sec="agenda">Abrir agenda</button></div>`;
   panels += eventDayPanel();
   if (toRate.length) panels += `<div class="panel cta"><div><p class="eyebrow">Para avaliar a dois</p><h3>${toRate.length} ${toRate.length === 1 ? "registro sem" : "registros sem"} a nota de vocês</h3></div><button class="btn primary" data-act="torate">Avaliar agora</button></div>`;
@@ -98,6 +106,8 @@ function filtered(kind) {
   const u = ui[KUI[kind]];
   let l = S.items.filter(i => i.kind === kind);
   l = u.st === "geral" ? l : u.st === "visto" ? l.filter(i => i.status === "visto") : u.st === "quero" ? l.filter(i => kind === "filme" ? isWant(i) : i.status === "quero") : l.filter(i => i.status === "visto" && i.rating == null);
+  if (kind === "filme" && u.sub === "serie") l = l.filter(isSeries);
+  else if (kind === "filme" && u.sub === "filme") l = l.filter(i => !isSeries(i));
   if (u.g) l = l.filter(i => (i.genre || "").split(",").map(x => x.trim()).includes(u.g));
   if (u.dir) { const q = norm(u.dir); l = l.filter(i => norm(i.director || "").includes(q)); }
   if (u.bairro) { const q = norm(u.bairro); l = l.filter(i => norm(i.where || "").includes(q)); }
@@ -107,7 +117,7 @@ function filtered(kind) {
   if (u.art) { const q = norm(u.art); l = l.filter(i => norm(i.artists || "").includes(q)); }
   if (u.cast) { const q = norm(u.cast); l = l.filter(i => i.tm && (i.tm.cast || []).some(c => norm(c.n).includes(q))); }
   const q = norm(u.q);
-  if (q) l = l.filter(i => norm([i.title, i.orig, i.year, i.director, i.genre, i.tm ? (i.tm.cast || []).map(c => c.n).join(" ") + " " + (i.tm.keywords || []).join(" ") : "", i.where, i.cuisine, i.notes, i.dishes, i.artists, i.city, i.etype, i.hl, i.osm ? i.osm.ad + " " + (i.osm.fl || []).join(" ") + " " + i.osm.br : "", (i.tags || []).join(" ")].join(" ")).includes(q));
+  if (q) l = l.filter(i => norm([i.title, i.orig, i.year, i.director, i.genre, i.progress || "", isSeries(i) ? "serie" : "", i.tm ? (i.tm.cast || []).map(c => c.n).join(" ") + " " + (i.tm.keywords || []).join(" ") : "", i.where, i.cuisine, i.notes, i.dishes, i.artists, i.city, i.etype, i.hl, i.osm ? i.osm.ad + " " + (i.osm.fl || []).join(" ") + " " + i.osm.br : "", (i.tags || []).join(" ")].join(" ")).includes(q));
   return sortItems(l, u.sort, u.st);
 }
 function listHTML(kind) {
@@ -126,7 +136,10 @@ function filmFilters(u) {
   const pt = (a, b) => a.localeCompare(b, "pt-BR");
   const dirs = [...new Set(films.flatMap(i => (i.director || "").split(",").map(x => x.trim()).filter(Boolean)))].sort(pt);
   const cast = [...new Set(films.flatMap(i => ((i.tm && i.tm.cast) || []).map(c => c.n)))].sort(pt).slice(0, 2000);
-  return `<div class="toolbar" style="margin-top:-6px"><input type="search" list="dl-fdir" data-fdir="1" value="${esc(u.dir)}" placeholder="Filtrar por diretor(a)…" aria-label="Filtrar por diretor" style="flex:1 1 200px;width:auto"><datalist id="dl-fdir">${dirs.map(d => `<option value="${esc(d)}">`).join("")}</datalist><input type="search" list="dl-fcast" data-fcast="1" value="${esc(u.cast)}" placeholder="Filtrar por elenco…" aria-label="Filtrar por elenco" style="flex:1 1 200px;width:auto"><datalist id="dl-fcast">${cast.map(d => `<option value="${esc(d)}">`).join("")}</datalist></div>`;
+  const base = u.st === "geral" ? films : u.st === "visto" ? films.filter(i => i.status === "visto") : u.st === "quero" ? films.filter(isWant) : films.filter(i => i.status === "visto" && i.rating == null);
+  const nSer = base.filter(isSeries).length, nMov = base.length - nSer;
+  const subBar = `<div class="seg" style="margin:-6px 0 12px">${[["", "Todos", base.length], ["filme", "Filmes", nMov], ["serie", "Séries", nSer]].map(x => `<button type="button" class="chip" data-act="fsub" data-sub="${x[0]}" aria-pressed="${(u.sub || "") === x[0]}">${x[1]}<b>${x[2]}</b></button>`).join("")}</div>`;
+  return subBar + `<div class="toolbar" style="margin-top:-2px"><input type="search" list="dl-fdir" data-fdir="1" value="${esc(u.dir)}" placeholder="Filtrar por diretor(a) ou criador(a)…" aria-label="Filtrar por diretor" style="flex:1 1 200px;width:auto"><datalist id="dl-fdir">${dirs.map(d => `<option value="${esc(d)}">`).join("")}</datalist><input type="search" list="dl-fcast" data-fcast="1" value="${esc(u.cast)}" placeholder="Filtrar por elenco…" aria-label="Filtrar por elenco" style="flex:1 1 200px;width:auto"><datalist id="dl-fcast">${cast.map(d => `<option value="${esc(d)}">`).join("")}</datalist></div>`;
 }
 function genreSel(cur) {
   const all = [...new Set(S.items.filter(i => i.kind === "filme").flatMap(i => (i.genre || "").split(",").map(x => x.trim()).filter(Boolean)))].sort((a, b) => a.localeCompare(b, "pt-BR"));
@@ -224,7 +237,7 @@ function restFilters(u) {
 function planRow(i, late, done) {
   const d = toDate(i.date);
   const th = hasImg(i.id) ? imgTag(i.id, "thumb") : phHTML(i, "thumb");
-  return `<div class="plan k-${kc(i)} ${late ? "late" : ""}" data-act="open" data-id="${i.id}" role="button" tabindex="0"><div class="dt"><b>${pad(d.getDate())}</b><span>${d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}</span></div>${th}<div class="info"><b>${esc(i.title)}</b><small><span class="tag ${i.kind === "rest" ? "rest" : i.kind === "show" ? "show" : ""}">${i.kind === "filme" ? "Filme" : i.kind === "show" ? esc(i.etype || "Evento") : "Mesa"}</span>${late ? "Ficou para outra lua · " : ""}${esc([i.where, i.dateEnd && i.dateEnd > i.date ? "até " + fmtDate(i.dateEnd) : d.toLocaleDateString("pt-BR", { weekday: "short" })].filter(Boolean).join(" · "))}</small></div>${done ? (i.rating != null ? `<span class="tag" style="margin:0">★ ${fmt(i.rating)}</span>` : "") : `<button class="btn sm" data-act="ics" data-id="${i.id}" title="Adicionar ao calendário" aria-label="Adicionar ao calendário">${ico("cal", 15)}</button><button class="btn sm" data-act="concluir" data-id="${i.id}">${ico("check", 15)} ${i.kind === "filme" ? "Vimos" : "Fomos"}</button>`}</div>`;
+  return `<div class="plan k-${kc(i)} ${late ? "late" : ""}" data-act="open" data-id="${i.id}" role="button" tabindex="0"><div class="dt"><b>${pad(d.getDate())}</b><span>${d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "")}</span></div>${th}<div class="info"><b>${esc(i.title)}</b><small><span class="tag ${i.kind === "rest" ? "rest" : i.kind === "show" ? "show" : ""}">${i.kind === "filme" ? itemKindLabel(i) : i.kind === "show" ? esc(i.etype || "Evento") : "Mesa"}</span>${late ? "Ficou para outra lua · " : ""}${esc([i.where, i.dateEnd && i.dateEnd > i.date ? "até " + fmtDate(i.dateEnd) : d.toLocaleDateString("pt-BR", { weekday: "short" })].filter(Boolean).join(" · "))}</small></div>${done ? (i.rating != null ? `<span class="tag" style="margin:0">★ ${fmt(i.rating)}</span>` : "") : `<button class="btn sm" data-act="ics" data-id="${i.id}" title="Adicionar ao calendário" aria-label="Adicionar ao calendário">${ico("cal", 15)}</button><button class="btn sm" data-act="concluir" data-id="${i.id}">${ico("check", 15)} ${i.kind === "filme" ? "Vimos" : "Fomos"}</button>`}</div>`;
 }
 function wishRow(i) {
   const th = hasImg(i.id) ? imgTag(i.id, "thumb") : phHTML(i, "thumb");
@@ -261,7 +274,7 @@ function viewAgenda() {
   const groups = {};
   next.forEach(i => (groups[i.date.slice(0, 7)] = groups[i.date.slice(0, 7)] || []).push(i));
   let h = `<div class="agw"><div class="head"><div><h1>Agenda</h1><p class="sub">O que vem por aí, a dois.</p></div><div class="btnrow"><button class="btn" data-act="txopen" data-tab="cartaz">Em cartaz</button><button class="btn primary desk" data-act="add">${ico("plus", 18)} Programar</button></div></div>
-  <div class="agbar"><div class="seg"><button class="chip" data-act="agview" data-v="lista" aria-pressed="${A.view !== "cal"}">Lista</button><button class="chip" data-act="agview" data-v="cal" aria-pressed="${A.view === "cal"}">Calendário</button></div></div>`;
+  <div class="agbar"><div class="seg"><button class="chip" data-act="agview" data-v="lista" aria-pressed="${A.view !== "cal"}">Lista</button><button class="chip" data-act="agview" data-v="cal" aria-pressed="${A.view === "cal"}">Calendário</button></div>${plan.length ? `<button class="btn sm" data-act="icsbatch" title="Exportar todos os programas agendados">${ico("cal", 15)} Exportar agenda (.ics)</button>` : ""}</div>`;
   if (A.view === "cal") return h + calHTML() + `</div>`;
   if (late.length) h += `<h3 class="mon">Ficaram para outra lua</h3>` + late.map(i => planRow(i, true)).join("");
   if (next.length) h += Object.keys(groups).sort().map(m => `<h3 class="mon dd">${toDate(m + "-01").toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</h3>` + groups[m].map(i => planRow(i)).join("")).join("");

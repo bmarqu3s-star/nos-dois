@@ -198,12 +198,12 @@ async function exportBackup() {
   const imgs = {}, atts = {};
   for (const id of IMG_KEYS) { const d = await getImgDataUrl(id); if (d) imgs[id] = d; }
   for (const id of ATT_KEYS) { const d = await getAttDataUrl(id); if (d) atts[id] = d; }
-  await offerDownload(`nos-dois-backup-${todayStr()}.json`, JSON.stringify({ app: "nos-dois", v: 1, exported: new Date().toISOString(), names: S.names, theme: S.theme, catalogV: S.catalogV, items: S.items, imgs, atts }));
+  await offerDownload(`nos-dois-backup-${todayStr()}.json`, JSON.stringify({ app: "nos-dois", v: 1, exported: new Date().toISOString(), names: S.names, theme: S.theme, catalogV: S.catalogV, items: S.items, lists: S.lists || [], imgs, atts }));
 }
 function exportCSV() {
-  const cols = ["tipo", "titulo", "ano", "situacao", "data", "onde", "nota_casal", "nota_" + S.names[0], "nota_" + S.names[1], "nota_letterboxd", "diretor", "genero", "titulo_original", "duracao_min", "classificacao", "nota_tmdb", "sinopse", "cozinha", "preco", "pratos", "comentarios", "tipo_evento", "cidade", "artistas", "data_fim", "gasto", "ingresso", "melhor_momento", "rewatches"];
+  const cols = ["tipo", "subcategoria", "titulo", "ano", "situacao", "data", "onde", "nota_casal", "nota_" + S.names[0], "nota_" + S.names[1], "nota_letterboxd", "diretor", "genero", "titulo_original", "temporadas", "progresso", "duracao_min", "classificacao", "nota_tmdb", "sinopse", "cozinha", "preco", "pratos", "comentarios", "tipo_evento", "cidade", "artistas", "data_fim", "gasto", "ingresso", "melhor_momento", "rewatches"];
   const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-  const lines = S.items.map(i => [({ filme: "filme", rest: "restaurante", show: "evento" })[i.kind], i.title, i.year, i.status === "visto" ? "feito" : "quero", i.date, i.where, i.rating, i.ra, i.rb, i.lbRating, i.director, i.genre, i.orig, i.tm ? i.tm.runtime : "", i.tm ? i.tm.cert : "", i.tm ? i.tm.vote : "", i.tm ? i.tm.overview : "", i.cuisine, i.price, i.dishes, i.notes, i.etype, i.city, i.artists, i.dateEnd, i.cost, i.ticket, i.hl, (i.rewatches || []).map(r => r.date).filter(Boolean).join("; ")].map(q).join(","));
+  const lines = S.items.map(i => [({ filme: "filme", rest: "restaurante", show: "evento" })[i.kind], isSeries(i) ? "serie" : (i.kind === "filme" ? "filme" : ""), i.title, i.year, i.status === "visto" ? "feito" : "quero", i.date, i.where, i.rating, i.ra, i.rb, i.lbRating, i.director, i.genre, i.orig, i.seasons || "", i.progress || "", i.tm ? i.tm.runtime : "", i.tm ? i.tm.cert : "", i.tm ? i.tm.vote : "", i.tm ? i.tm.overview : "", i.cuisine, i.price, i.dishes, i.notes, i.etype, i.city, i.artists, i.dateEnd, i.cost, i.ticket, i.hl, (i.rewatches || []).map(r => r.date).filter(Boolean).join("; ")].map(q).join(","));
   offerDownload(`nos-dois-${todayStr()}.csv`, "\uFEFF" + [cols.map(q).join(","), ...lines].join("\r\n"));
 }
 async function restoreBackup(file) {
@@ -211,7 +211,7 @@ async function restoreBackup(file) {
     const j = JSON.parse(await file.text());
     if (!j || j.app !== "nos-dois" || !Array.isArray(j.items)) throw new Error("Arquivo inválido");
     if (!(await askConfirm(`Isso substitui tudo o que está neste aparelho por ${j.items.length} registros do backup.`, "Restaurar"))) return;
-    S = { v: 1, names: j.names || ["Eu", "Ela"], items: j.items, theme: "caldeirao", catalogV: 1 };
+    S = { v: 1, names: j.names || ["Eu", "Ela"], items: j.items, lists: Array.isArray(j.lists) ? j.lists : [], theme: "caldeirao", catalogV: 1 };
     IMG_KEYS.clear(); ATT_KEYS.clear(); mediaCacheClear(); syReset();
     await dbWrite("img", s => s.clear());
     Object.entries(j.imgs || {}).forEach(([id, d]) => setImg(id, d, true));
@@ -241,11 +241,12 @@ function updCouple() {
 }
 function openEditor(id, kind, opts = {}) {
   const ex = id ? S.items.find(i => i.id === id) : null;
-  const it = ex ? { ...ex, tags: [...(ex.tags || [])], rewatches: (ex.rewatches || []).map(r => ({ ...r })) } : newItem(kind, { status: opts.status || "visto", title: opts.title || "", date: opts.date || "", ...(kind === "show" ? { etype: "Show" } : {}) });
+  const it = ex ? { ...ex, tags: [...(ex.tags || [])], rewatches: (ex.rewatches || []).map(r => ({ ...r })) } : newItem(kind, { status: opts.status || "visto", title: opts.title || "", date: opts.date || "", ...(kind === "filme" && opts.sub ? { sub: opts.sub } : {}), ...(kind === "show" ? { etype: "Show" } : {}) });
   if (opts.status && ex) { it.status = opts.status; if (opts.status === "visto" && (!it.date || it.date > todayStr())) it.date = todayStr(); }
   OSMF = null;
   const cachedUrl = ex && hasImg(ex.id) ? getImgUrl(ex.id) : null;
-  ED = { id: ex ? ex.id : null, it, photo: undefined, preview: cachedUrl || null, _rev: false, isNew: !ex, focus: opts.focus };
+  const listIds = new Set((S.lists || []).filter(l => ex && (l.ids || []).includes(ex.id)).map(l => l.id));
+  ED = { id: ex ? ex.id : null, it, photo: undefined, preview: cachedUrl || null, _rev: false, urlMode: false, listIds, isNew: !ex, focus: opts.focus };
   drawEditor();
   if (ex && hasImg(ex.id) && !cachedUrl) {
     getImgUrlAsync(ex.id).then(url => {
@@ -261,21 +262,24 @@ function showFields(it) {
   <div class="fld"><label class="f" for="f_artists">Line-up / artistas</label><textarea id="f_artists" rows="2" placeholder="Quem tocou ou vai tocar (separe por vírgula)">${esc(it.artists || "")}</textarea></div>`;
 }
 function drawEditor() {
-  const it = ED.it, isF = it.kind === "filme", isS = it.kind === "show", isR = !isF && !isS, v = it.status === "visto";
+  const it = ED.it, isF = it.kind === "filme", isSer = isSeries(it), isS = it.kind === "show", isR = !isF && !isS, v = it.status === "visto";
   const wh = [...new Set(S.items.filter(i => i.kind === it.kind && i.where).map(i => i.where))];
   const whereOpts = [...new Set([...(isF ? WHERE_F : []), ...wh])];
   const pv = ED.preview ? `<img src="${ED.preview}" alt="">` : "";
   const m = $("#modal");
+  const listsHTML = (S.lists || []).length ? `<div class="fld"><label class="f">Listas temáticas</label><div class="seg" style="flex-wrap:wrap">${S.lists.map(l => `<button type="button" class="chip" data-act="edlist" data-lid="${l.id}" aria-pressed="${ED.listIds.has(l.id)}">${esc(l.name)}</button>`).join("")}</div></div>` : "";
   m.innerHTML = `<form class="sheet" id="f" autocomplete="off" onsubmit="return false">
-  <div class="m-head"><h2>${ED.isNew ? (isF ? "Novo filme" : isS ? "Novo evento" : "Novo restaurante") : "Editar"}</h2><div style="display:flex;gap:6px;align-items:center">${!ED.isNew ? `<button type="button" class="btn sm" data-act="sharecard" data-id="${it.id}" title="Compartilhar card">${ico("share", 15)} Card</button>` : ""}${it.date ? `<button type="button" class="btn sm" data-act="ics" data-id="${it.id}" title="Adicionar ao calendário">${ico("cal", 15)} .ics</button>` : ""}<button type="button" class="x" data-act="close" aria-label="Fechar">✕</button></div></div>
-  ${ED.isNew ? `<div class="kseg"><button type="button" class="chip" data-act="setkind" data-kind="filme" aria-pressed="${isF}">Filme</button><button type="button" class="chip" data-act="setkind" data-kind="rest" aria-pressed="${isR}">Restaurante</button><button type="button" class="chip" data-act="setkind" data-kind="show" aria-pressed="${isS}">Evento</button></div>` : ""}
-  <div class="photo ${isR ? "restp" : ""}"><div class="pv" id="pv">${pv || `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted)">${ico(kIcon(it.kind), 30)}</span>`}</div><div class="pa"><button type="button" class="btn sm" data-act="pick" data-in="fPh">${ED.preview ? "Trocar foto" : isF ? "Adicionar pôster" : isS ? "Adicionar cartaz ou foto" : "Adicionar foto"}</button>${isR && it.osm && it.osm.lat != null ? `<button type="button" class="btn sm" data-act="osmphoto">${ico("map", 15)} Buscar foto</button>` : ""}${ED.preview ? '<button type="button" class="link" data-act="rmphoto">remover imagem</button>' : ""}<input type="file" id="fPh" accept="image/*" hidden></div></div>
-  <div class="fld"><label class="f" for="f_title">${isF ? "Título" : isS ? "Nome do evento" : "Nome do restaurante"}</label><input type="text" id="f_title" value="${esc(it.title)}" ${isR && ED.isNew ? 'list="dl-pl" autocomplete="off"' : ""}>${isR && ED.isNew ? `<datalist id="dl-pl">${[...places().values()].slice(0, 1500).map(p => `<option value="${esc(p.title)}" label="${esc(p.where || "")}">`).join("")}</datalist>` : ""}</div>
+  <div class="m-head"><h2>${ED.isNew ? (isF ? (isSer ? "Nova série" : "Novo filme") : isS ? "Novo evento" : "Novo restaurante") : "Editar"}</h2><div style="display:flex;gap:6px;align-items:center">${!ED.isNew ? `<button type="button" class="btn sm" data-act="sharecard" data-id="${it.id}" title="Compartilhar card">${ico("share", 15)} Card</button>` : ""}${it.date ? `<button type="button" class="btn sm" data-act="ics" data-id="${it.id}" title="Adicionar ao calendário">${ico("cal", 15)} .ics</button>` : ""}<button type="button" class="x" data-act="close" aria-label="Fechar">✕</button></div></div>
+  ${ED.isNew ? `<div class="kseg"><button type="button" class="chip" data-act="setkind" data-kind="filme" aria-pressed="${isF}">Filme / Série</button><button type="button" class="chip" data-act="setkind" data-kind="rest" aria-pressed="${isR}">Restaurante</button><button type="button" class="chip" data-act="setkind" data-kind="show" aria-pressed="${isS}">Evento</button></div>` : ""}
+  ${isF ? `<div class="kseg" style="margin-bottom:14px"><button type="button" class="chip" data-act="setsub" data-sub="filme" aria-pressed="${!isSer}">Filme</button><button type="button" class="chip" data-act="setsub" data-sub="serie" aria-pressed="${isSer}">Série</button></div>` : ""}
+  <div class="photo ${isR ? "restp" : ""}"><div class="pv" id="pv">${pv || `<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted)">${ico(kIcon(it.kind), 30)}</span>`}</div><div class="pa"><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm" data-act="pick" data-in="fPh">${ED.preview ? "Trocar foto" : isF ? "Adicionar pôster" : isS ? "Adicionar cartaz ou foto" : "Adicionar foto"}</button>${isR && it.osm && it.osm.lat != null ? `<button type="button" class="btn sm" data-act="osmphoto">${ico("map", 15)} Buscar foto</button>` : ""}<button type="button" class="btn sm" data-act="photourl">Colar URL</button></div>${ED.urlMode ? `<div class="urlbox"><input type="text" id="fPhUrl" placeholder="https://… (link direto da imagem)" aria-label="URL da imagem"><button type="button" class="btn sm primary" data-act="photourlgo">OK</button></div>` : ""}${ED.preview ? '<button type="button" class="link" data-act="rmphoto">remover imagem</button>' : ""}<input type="file" id="fPh" accept="image/*" hidden></div></div>
+  <div class="fld"><label class="f" for="f_title">${isF ? (isSer ? "Título da série" : "Título") : isS ? "Nome do evento" : "Nome do restaurante"}</label><input type="text" id="f_title" value="${esc(it.title)}" ${isR && ED.isNew ? 'list="dl-pl" autocomplete="off"' : ""}>${isR && ED.isNew ? `<datalist id="dl-pl">${[...places().values()].slice(0, 1500).map(p => `<option value="${esc(p.title)}" label="${esc(p.where || "")}">`).join("")}</datalist>` : ""}</div>
   ${isR ? `<div id="osmFind" style="margin:-4px 0 14px">${osmFindInner("ed")}</div>` : ""}
   ${isR && ED.filled ? `<p class="hintp ok">${esc(ED.filled)}</p>` : isR && ED.isNew ? '<p class="hintp">Já foram a este restaurante? Digite o nome e escolha na lista: cozinha, preço, bairro e horário vêm preenchidos.</p>' : ""}
-  ${isF ? `<div class="fld" style="margin-top:-6px"><button type="button" class="btn sm" data-act="tmone">${ico("search", 15)} Preencher pelo TMDB</button></div>` : ""}
+  ${isF && !isSer ? `<div class="fld" style="margin-top:-6px"><button type="button" class="btn sm" data-act="tmone">${ico("search", 15)} Preencher pelo TMDB</button></div>` : ""}
   ${isS ? showFields(it) : `<div class="row2"><div class="fld">${isF ? `<label class="f" for="f_year">Ano de lançamento</label><input type="text" id="f_year" inputmode="numeric" maxlength="4" value="${esc(it.year)}">` : `<label class="f" for="f_cuisine">Cozinha</label>${cuisineSel(it.cuisine)}`}</div>
-  <div class="fld">${isF ? `<label class="f" for="f_director">Diretor(a)</label><input type="text" id="f_director" value="${esc(it.director)}">` : `<label class="f" for="f_price">Faixa de preço</label><select id="f_price">${["", "R$", "R$$", "R$$$", "R$$$$"].map(p => `<option value="${p}" ${it.price === p ? "selected" : ""}>${p || "—"}</option>`).join("")}</select>`}</div></div>`}
+  <div class="fld">${isF ? `<label class="f" for="f_director">${isSer ? "Criador(a) / Showrunner" : "Diretor(a)"}</label><input type="text" id="f_director" value="${esc(it.director)}">` : `<label class="f" for="f_price">Faixa de preço</label><select id="f_price">${["", "R$", "R$$", "R$$$", "R$$$$"].map(p => `<option value="${p}" ${it.price === p ? "selected" : ""}>${p || "—"}</option>`).join("")}</select>`}</div></div>`}
+  ${isSer ? `<div class="row2"><div class="fld"><label class="f" for="f_seasons">Temporadas</label><input type="text" id="f_seasons" inputmode="numeric" maxlength="3" placeholder="ex.: 3" value="${esc(it.seasons || "")}"></div><div class="fld"><label class="f" for="f_progress">Progresso</label><input type="text" id="f_progress" placeholder="ex.: T2 · E05" value="${esc(it.progress || "")}"></div></div><div class="fld"><label class="f" for="f_serst">Situação da série</label><select id="f_serst"><option value="">—</option>${SERIES_STATUS.map(o => `<option value="${o[0]}" ${(it.seriesStatus || "") === o[0] ? "selected" : ""}>${o[1]}</option>`).join("")}</select></div>` : ""}
   ${isF ? `<div class="fld"><label class="f" for="f_genre">Gênero</label><input type="text" id="f_genre" list="dl-g" placeholder="Drama, Romance" value="${esc(it.genre)}"><datalist id="dl-g">${GENRES.map(g => `<option value="${g}">`).join("")}</datalist></div><div class="fld"><label class="f" for="f_orig">Título original</label><input type="text" id="f_orig" value="${esc(it.orig)}"></div>` : ""}
   ${isR ? `<div class="fld"><label class="f" for="f_hr">Horário de funcionamento</label><input type="text" id="f_hr" value="${esc(it.hr || (it.osm && it.osm.hr) || "")}" placeholder="Seg-Sex 11:00-15:00, 18:00-23:00; Sáb-Dom 12:00-23:00"><p class="hintp" id="hrHint" style="margin:6px 0 0"></p></div>` : ""}
   ${isR ? osmInfoHTML(it) : ""}
@@ -290,6 +294,7 @@ function drawEditor() {
     ${isR ? `<div class="fld"><label class="f" for="f_dishes">Pratos que amamos</label><input type="text" id="f_dishes" value="${esc(it.dishes)}"></div>` : ""}${isS ? `<div class="fld"><label class="f" for="f_hl">Melhor momento</label><input type="text" id="f_hl" value="${esc(it.hl || "")}" placeholder="aquele pôr do sol no palco 2…"></div>` : ""}
     ${isF && !ED.isNew ? rewatchesHTML(it) : ""}
   </div>
+  ${listsHTML}
   <div class="fld"><label class="f" for="f_notes">Comentários</label><textarea id="f_notes">${esc(it.notes)}</textarea></div>
   ${it.lbRank ? `<p class="lbnote">Letterboxd, Top 250 dos anos ${esc(it.lbDecade)}: <b>#${it.lbRank}</b></p>` : ""}${it.lbRating || safeUrl(it.lbUri) ? `<p class="lbnote">${it.lbRating ? "Sua nota no Letterboxd: <b>★ " + fmt(it.lbRating) + "</b>" : ""}${safeUrl(it.lbUri) ? ` · <a href="${esc(safeUrl(it.lbUri))}" target="_blank" rel="noopener">abrir no Letterboxd</a>` : ""}</p>` : ""}
   ${it.tm ? `<details class="fichad" open><summary>Ficha do TMDB</summary>${fichaHTML(it.tm, it, true)}<p class="attr">Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</p></details>` : ""}
@@ -309,7 +314,10 @@ function hrHint() {
 function readForm() {
   const it = ED.it, g = id => { const e = $("#" + id); return e ? e.value.trim() : ""; };
   it.title = g("f_title"); it.date = g("f_date"); it.where = g("f_where"); it.notes = g("f_notes");
-  if (it.kind === "filme") { it.year = g("f_year").replace(/\D/g, ""); it.director = g("f_director"); it.genre = g("f_genre"); it.orig = g("f_orig"); } else if (it.kind === "show") { it.etype = g("f_etype") || "Show"; it.city = g("f_city"); it.artists = g("f_artists"); it.dateEnd = g("f_dateEnd"); if (it.dateEnd && (!it.date || it.dateEnd <= it.date)) it.dateEnd = ""; it.cost = g("f_cost"); it.ticket = $("#f_ticket") ? g("f_ticket") : (it.ticket || ""); it.hl = g("f_hl"); } else { it.cuisine = g("f_cuisine"); it.price = g("f_price"); it.dishes = g("f_dishes"); it.hr = g("f_hr"); }
+  if (it.kind === "filme") {
+    it.year = g("f_year").replace(/\D/g, ""); it.director = g("f_director"); it.genre = g("f_genre"); it.orig = g("f_orig");
+    if (isSeries(it)) { it.seasons = g("f_seasons").replace(/\D/g, ""); it.progress = g("f_progress"); it.seriesStatus = g("f_serst"); }
+  } else if (it.kind === "show") { it.etype = g("f_etype") || "Show"; it.city = g("f_city"); it.artists = g("f_artists"); it.dateEnd = g("f_dateEnd"); if (it.dateEnd && (!it.date || it.dateEnd <= it.date)) it.dateEnd = ""; it.cost = g("f_cost"); it.ticket = $("#f_ticket") ? g("f_ticket") : (it.ticket || ""); it.hl = g("f_hl"); } else { it.cuisine = g("f_cuisine"); it.price = g("f_price"); it.dishes = g("f_dishes"); it.hr = g("f_hr"); }
   ["ra", "rb"].forEach(k => { const r = document.querySelector(`.rate[data-key="${k}"]`); if (r) it[k] = r.dataset.set ? parseFloat(r.querySelector("input").value) : null; });
   const cm = coupleAvg(it.ra, it.rb);
   if (cm != null) it.rating = cm; else if (it.ra != null || it.rb != null) it.rating = null; /* só um avaliou: ainda falta a média */
@@ -328,6 +336,11 @@ function saveEditor() {
   const dirtyIds = [it.id];
   const prev = ED.id ? S.items.find(x => x.id === ED.id) : null, oldKey = prev && prev.kind === "rest" ? plKey(prev) : null;
   if (ED.isNew) S.items.push(it); else { const k = S.items.findIndex(x => x.id === ED.id); S.items[k] = it; }
+  for (const l of (S.lists || [])) {
+    const has = (l.ids || []).includes(it.id), want = ED.listIds && ED.listIds.has(l.id);
+    if (want && !has) l.ids = [...(l.ids || []), it.id];
+    else if (!want && has) l.ids = (l.ids || []).filter(x => x !== it.id);
+  }
   if (it.kind === "rest") { /* o restaurante é um só: cozinha, preço e horário valem para todas as visitas */
     const nk = plKey(it);
     for (const o of S.items) { if (o.kind !== "rest" || o.id === it.id) continue; const k = plKey(o); if (k !== nk && k !== oldKey) continue;
@@ -336,5 +349,5 @@ function saveEditor() {
   }
   if (ED.photo instanceof Blob || typeof ED.photo === "string") setImg(it.id, ED.photo);
   else if (ED.photo === null && hasImg(it.id)) delImg(it.id);
-  save(dirtyIds); closeModal(); render(); toast("Guardado");
+  save(dirtyIds); flushSave(); closeModal(); render(); toast("Guardado");
 }

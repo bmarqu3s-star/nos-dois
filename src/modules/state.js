@@ -47,7 +47,8 @@ const IC = {
   map: '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.3"/>',
   dice: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/>',
   spark: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>',
-  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>'
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'
 };
 const ico = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 
@@ -104,7 +105,7 @@ function applyTheme() {
 }
 
 /* ---------- estado e armazenamento (Blob no IndexedDB + cache LRU de ObjectURL) ---------- */
-let S = { v: 1, names: ["Eu", "Ela"], items: [], theme: "caldeirao", catalogV: 0 };
+let S = { v: 1, names: ["Eu", "Ela"], items: [], lists: [], theme: "caldeirao", catalogV: 0 };
 let TMDBKEY = "";
 let CATALOG_COUNT = 161;
 let db = null, storageOk = false;
@@ -112,7 +113,7 @@ let ui = {
   cat: "", tmdb: "", im: "", imf: { g: "", l: "", a: "2010", b: "2026", v: "200", m: "", n: "300", s: "popularity.desc", st: "", p: "1" },
   sec: "home", rk: { by: "exp", cu: "", n: 10 }, sg: { q: "", cu: "", oh: "now", vis: "", pr: "", sort: "rating", n: 12 },
   ag: { view: "lista", m: "", d: "" },
-  filmes: { st: "visto", q: "", sort: "recent", n: 60, g: "", dir: "", cast: "" },
+  filmes: { st: "visto", sub: "", q: "", sort: "recent", n: 60, g: "", dir: "", cast: "" },
   rest: { st: "visto", q: "", sort: "recent", n: 60, bairro: "", cuis: "", sec: "lista" },
   map: { st: "all", near: false, radius: 5, user: null },
   shows: { st: "visto", q: "", sort: "recent", n: 60, t: "", y: "", art: "" },
@@ -327,7 +328,7 @@ async function loadAll() {
   if (!(await openDB())) return;
   try {
     const st = await req2p(db.transaction("kv").objectStore("kv").get("state"));
-    if (st && Array.isArray(st.items)) S = { v: 1, names: st.names || ["Eu", "Ela"], items: st.items, theme: "caldeirao", catalogV: st.catalogV || 0, lastImp: st.lastImp || "", lastOsm: st.lastOsm || "" };
+    if (st && Array.isArray(st.items)) S = { v: 1, names: st.names || ["Eu", "Ela"], items: st.items, lists: Array.isArray(st.lists) ? st.lists : [], theme: "caldeirao", catalogV: st.catalogV || 0, lastImp: st.lastImp || "", lastOsm: st.lastOsm || "" };
     S.items.forEach(coupleSync);
     S.items.forEach(i => { if (i.kind === "filme" && i.status === "quero" && i.want === undefined) i.want = !((i.src === "catalogo" || i.imp) && !i.edited && !i.date); });
     TMDBKEY = (await req2p(db.transaction("kv").objectStore("kv").get("tmdbKey"))) || "";

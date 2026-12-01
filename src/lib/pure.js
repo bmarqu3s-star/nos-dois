@@ -43,10 +43,29 @@ export const isWant = i => i.kind === "filme" && i.status === "quero" && !!(i.wa
 export const KUI = { filme: "filmes", rest: "rest", show: "shows" };
 export const KOF = { filmes: "filme", rest: "rest", shows: "show" };
 export const KNAME = { filme: "Filme", rest: "Restaurante", show: "Evento" };
+export const isSeries = i => !!(i && i.kind === "filme" && i.sub === "serie");
+export const itemKindLabel = i => isSeries(i) ? "Série" : (KNAME[i && i.kind] || "");
+export const SERIES_STATUS = [["assistindo", "Assistindo"], ["finalizada", "Finalizada"], ["pausada", "Pausada"]];
 export const kc = i => i.kind === "filme" ? "film" : i.kind === "show" ? "show" : "rest";
 export const kcs = i => i.kind === "rest" ? "r" : i.kind === "show" ? "s" : "";
 export const kIcon = k => k === "filme" ? "film" : k === "show" ? "music" : "fork";
 export const ETYPES = ["Festival", "Rave", "Show", "Balada", "Outro"];
+
+export function cuisineTheme(cuisine) {
+  const n = norm(cuisine || "");
+  if (/japon|sushi|ramen|asiat|corean|tailand|chines/.test(n)) return { emoji: "🍣", g: ["#8B1E3F", "#3D1020"] };
+  if (/pizz|ital|massa/.test(n)) return { emoji: "🍕", g: ["#B33A2B", "#6E1B33"] };
+  if (/hamb|burger|lanch|fast/.test(n)) return { emoji: "🍔", g: ["#A8571E", "#5C2A0E"] };
+  if (/churr|carne|grill|steak|argentin/.test(n)) return { emoji: "🥩", g: ["#7A2323", "#3B1010"] };
+  if (/caf|padar|doce|sobrem|sorvet|confeit/.test(n)) return { emoji: "☕", g: ["#6B4423", "#3B2210"] };
+  if (/bar|coquet|drink|pub|cervej|speak|vinho/.test(n)) return { emoji: "🍸", g: ["#2E5A4C", "#163329"] };
+  if (/arab|liban|kebab/.test(n)) return { emoji: "🧆", g: ["#9B6A1D", "#4D320A"] };
+  if (/mexic|peruan/.test(n)) return { emoji: "🌮", g: ["#B5471B", "#5E230B"] };
+  if (/veg/.test(n)) return { emoji: "🥗", g: ["#2E7D4F", "#17472C"] };
+  if (/frutos|peixe|mar/.test(n)) return { emoji: "🦐", g: ["#1E5E7A", "#0E3445"] };
+  if (/brasil|mineir|regional|buffet|self/.test(n)) return { emoji: "🍲", g: ["#2E7D4F", "#1E5A38"] };
+  return { emoji: "🍽️", g: ["#2E7D4F", "#1E5A38"] };
+}
 
 export const costN = i => {
   let s = String(i.cost || "").replace(/[^\d.,]/g, "");
@@ -174,7 +193,7 @@ export const idKey = i => i.osm ? "osm|" + i.osm.id : i.kind + "|" + norm(i.titl
 
 export function fillMissing(r, dup) {
   const empty = v => v == null || v === "";
-  ["ra", "rb", "rating", "date", "where", "notes", "dishes", "price"].forEach(k => { if (empty(r[k]) && !empty(dup[k])) r[k] = dup[k]; });
+  ["ra", "rb", "rating", "date", "where", "notes", "dishes", "price", "sub", "seasons", "progress", "seriesStatus"].forEach(k => { if (empty(r[k]) && !empty(dup[k])) r[k] = dup[k]; });
   if (dup.status === "visto" && r.status === "quero") r.status = "visto";
   if ((dup.att || []).length) r.att = [...(r.att || []), ...dup.att.filter(x => !(r.att || []).some(y => y.id === x.id))];
   if ((dup.rewatches || []).length) {
@@ -345,24 +364,16 @@ export function itemDates(i) {
   return out;
 }
 
-export function buildICS(it) {
-  if (!it || !it.date) return "";
+function buildVEventLines(it, stamp) {
   const escIcs = s => String(s || "").replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
   const ymd = s => s.replace(/-/g, "");
   const endBase = toDate(it.dateEnd && it.dateEnd > it.date ? it.dateEnd : it.date);
   endBase.setDate(endBase.getDate() + 1);
   const dtStart = ymd(it.date), dtEnd = ymd(isoDate(endBase));
-  const now = new Date();
-  const stamp = now.getUTCFullYear() + pad(now.getUTCMonth() + 1) + pad(now.getUTCDate()) + "T" + pad(now.getUTCHours()) + pad(now.getUTCMinutes()) + pad(now.getUTCSeconds()) + "Z";
-  const prefix = it.kind === "filme" ? "🎬 " : it.kind === "rest" ? "🍽️ " : "🎵 ";
+  const prefix = isSeries(it) ? "📺 " : it.kind === "filme" ? "🎬 " : it.kind === "rest" ? "🍽️ " : "🎵 ";
   const loc = [it.where, it.city, it.osm && it.osm.ad].filter(Boolean).join(" — ");
-  const desc = [KNAME[it.kind] || "", it.etype || "", it.artists ? "Line-up: " + it.artists : "", it.notes || ""].filter(Boolean).join("\n");
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Nos Dois//PWA//PT",
-    "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
+  const desc = [itemKindLabel(it), it.etype || "", it.progress ? "Progresso: " + it.progress : "", it.artists ? "Line-up: " + it.artists : "", it.notes || ""].filter(Boolean).join("\n");
+  return [
     "BEGIN:VEVENT",
     "UID:" + (it.id || "ev") + "@nos-dois",
     "DTSTAMP:" + stamp,
@@ -371,23 +382,55 @@ export function buildICS(it) {
     "SUMMARY:" + escIcs(prefix + (it.title || "Programa a dois")),
     loc ? "LOCATION:" + escIcs(loc) : "",
     desc ? "DESCRIPTION:" + escIcs(desc) : "",
-    "END:VEVENT",
-    "END:VCALENDAR"
+    "END:VEVENT"
   ].filter(Boolean);
-  return lines.join("\r\n") + "\r\n";
+}
+
+export function buildICS(it) {
+  if (!it || !it.date) return "";
+  const now = new Date();
+  const stamp = now.getUTCFullYear() + pad(now.getUTCMonth() + 1) + pad(now.getUTCDate()) + "T" + pad(now.getUTCHours()) + pad(now.getUTCMinutes()) + pad(now.getUTCSeconds()) + "Z";
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Nos Dois//PWA//PT",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    ...buildVEventLines(it, stamp),
+    "END:VCALENDAR"
+  ].join("\r\n") + "\r\n";
+}
+
+export function buildBatchICS(items) {
+  const valid = (items || []).filter(it => it && it.date);
+  if (!valid.length) return "";
+  const now = new Date();
+  const stamp = now.getUTCFullYear() + pad(now.getUTCMonth() + 1) + pad(now.getUTCDate()) + "T" + pad(now.getUTCHours()) + pad(now.getUTCMinutes()) + pad(now.getUTCSeconds()) + "Z";
+  const events = valid.flatMap(it => buildVEventLines(it, stamp));
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Nos Dois//PWA//PT",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    ...events,
+    "END:VCALENDAR"
+  ].join("\r\n") + "\r\n";
 }
 
 export function computeRetro(items, year) {
   const y = String(year || "");
-  const inYear = i => i.status === "visto" && ((i.date || "").slice(0, 4) === y);
-  const films = items.filter(i => i.kind === "filme" && inYear(i));
+  const inYear = (i, yr) => i.status === "visto" && ((i.date || "").slice(0, 4) === yr);
+  const films = items.filter(i => i.kind === "filme" && inYear(i, y));
+  const seriesCount = films.filter(isSeries).length;
+  const moviesCount = films.length - seriesCount;
   const rewatches = [];
   for (const i of items) {
     if (i.kind !== "filme" || !Array.isArray(i.rewatches)) continue;
     for (const rw of i.rewatches) if (rw && (rw.date || "").slice(0, 4) === y) rewatches.push({ item: i, rw });
   }
-  const rests = items.filter(i => i.kind === "rest" && inYear(i));
-  const shows = items.filter(i => i.kind === "show" && inYear(i));
+  const rests = items.filter(i => i.kind === "rest" && inYear(i, y));
+  const shows = items.filter(i => i.kind === "show" && inYear(i, y));
   const all = [...films, ...rests, ...shows];
   const raVals = all.filter(i => i.ra != null).map(i => i.ra);
   const rbVals = all.filter(i => i.rb != null).map(i => i.rb);
@@ -406,14 +449,34 @@ export function computeRetro(items, year) {
   };
   const topGenres = countMap(films.flatMap(i => (i.genre || "").split(",").map(x => x.trim()).filter(Boolean)));
   const topCuisines = countMap(rests.flatMap(i => (i.cuisine || "").split(",").map(x => x.trim()).filter(Boolean)));
+  const topDirectors = countMap(films.flatMap(i => (i.director || "").split(",").map(x => x.trim()).filter(Boolean)));
+  const topBairros = countMap(rests.map(i => (i.where || (i.osm && i.osm.bairro) || "").trim()).filter(Boolean));
   const showSpend = shows.reduce((t, i) => t + costN(i), 0);
   const bestItem = all.filter(i => i.rating != null).sort((a, b) => b.rating - a.rating)[0] || null;
+  const prevY = /^\d{4}$/.test(y) ? String(Number(y) - 1) : "";
+  let prev = null;
+  if (prevY) {
+    const pf = items.filter(i => i.kind === "filme" && inYear(i, prevY));
+    const pr = items.filter(i => i.kind === "rest" && inYear(i, prevY));
+    const ps = items.filter(i => i.kind === "show" && inYear(i, prevY));
+    const pall = [...pf, ...pr, ...ps];
+    if (pall.length) {
+      prev = {
+        year: prevY,
+        filmes: pf.length,
+        rest: pr.length,
+        shows: ps.length,
+        total: pall.length,
+        avgCouple: avg(pall.filter(i => i.rating != null).map(i => i.rating))
+      };
+    }
+  }
   return {
     year: y,
-    counts: { filmes: films.length, rewatches: rewatches.length, rest: rests.length, shows: shows.length, total: all.length + rewatches.length },
+    counts: { filmes: films.length, movies: moviesCount, series: seriesCount, rewatches: rewatches.length, rest: rests.length, shows: shows.length, total: all.length + rewatches.length },
     avgA: avg(raVals), avgB: avg(rbVals), avgCouple: avg(cVals),
     bothCount: both.length, syntony, exactMatches, closeMatches,
-    agreed, diverged, topGenres, topCuisines, showSpend, bestItem
+    agreed, diverged, topGenres, topCuisines, topDirectors, topBairros, showSpend, bestItem, prev
   };
 }
 

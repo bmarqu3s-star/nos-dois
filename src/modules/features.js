@@ -160,7 +160,7 @@ function drawRoulette() {
     const sub = it.kind === "filme" ? [it.year, firstDir(it.director), it.tm && it.tm.prov && (it.tm.prov.flat || []).slice(0, 2).join(", ")].filter(Boolean).join(" · ")
       : it.kind === "rest" ? [it.cuisine, it.where, it.price].filter(Boolean).join(" · ")
       : [it.etype, it.where, fmtRange(it)].filter(Boolean).join(" · ");
-    resHTML = `<div class="roul-box win"><p class="eyebrow">Escolhido para vocês!</p><div class="roul-win">${media}<div class="info"><span class="tag ${it.kind === "rest" ? "rest" : it.kind === "show" ? "show" : ""}">${KNAME[it.kind]}</span><h3>${esc(it.title)}</h3><p class="muted" style="font-size:13.5px;margin-top:3px">${esc(sub || "Sem detalhes extras")}</p></div></div>
+    resHTML = `<div class="roul-box win"><p class="eyebrow">Escolhido para vocês!</p><div class="roul-win">${media}<div class="info"><span class="tag ${it.kind === "rest" ? "rest" : it.kind === "show" ? "show" : ""}">${itemKindLabel(it)}</span><h3>${esc(it.title)}</h3><p class="muted" style="font-size:13.5px;margin-top:3px">${esc(sub || "Sem detalhes extras")}</p></div></div>
     <div class="btns2" style="margin-top:14px"><button type="button" class="btn primary" data-act="roulopen" data-id="${it.id}">Ver ficha</button><button type="button" class="btn" data-act="roulplan" data-id="${it.id}">Programar p/ hoje</button><button type="button" class="btn" data-act="roulspin">${ico("dice", 16)} Girar de novo</button></div></div>`;
   } else {
     resHTML = `<div class="roul-box"><p class="muted">${pool.length ? `<b>${pool.length}</b> ${pool.length === 1 ? "opção pronta" : "opções prontas"} com esses filtros.` : "Nenhuma opção combina com esses filtros. Tente afrouxar algum filtro acima."}</p></div>`;
@@ -229,12 +229,20 @@ function drawRetro() {
   const st = computeRetro(S.items, R.year), N = S.names.map(esc);
   const pills = arr => arr.length ? arr.map(([k, n]) => `<span class="pchip">${esc(k)} <b>${n}</b></span>`).join("") : '<span class="muted" style="font-size:13px">—</span>';
   const itemLine = (it, extra) => `<div class="retro-row" role="button" tabindex="0" data-act="retroopen" data-id="${it.id}"><b>${esc(it.title)}</b><small>${extra}</small></div>`;
+  const yoy = (cur, prev, lbl) => {
+    if (prev == null) return "";
+    const d = cur - prev;
+    if (!d) return `<span class="yoy">= ${lbl}</span>`;
+    return `<span class="yoy ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d} vs ${lbl}</span>`;
+  };
+  const filmLbl = st.counts.series ? `${st.counts.movies} filmes · ${st.counts.series} séries` : "filmes vistos";
   ov.innerHTML = `<div class="sheet wide">
     <div class="m-head"><h2>${ico("spark", 22)} Nosso Ano · ${esc(R.year)}</h2><button type="button" class="x" data-act="featclose" aria-label="Fechar">✕</button></div>
     <div class="seg" style="margin-bottom:16px">${R.years.map(y => `<button type="button" class="chip" data-act="retroy" data-y="${y}" aria-pressed="${R.year === y}">${y}</button>`).join("")}</div>
     ${st.counts.total === 0 ? `<div class="empty"><p class="muted">Nenhum registro concluído em ${esc(R.year)} ainda.</p></div>` : `
+    ${st.prev ? `<p class="muted" style="font-size:13px;margin:-6px 0 12px">Comparado a ${esc(st.prev.year)}: <b>${st.counts.total}</b> registros ${yoy(st.counts.total, st.prev.total, st.prev.year)}${st.avgCouple != null && st.prev.avgCouple != null ? ` · média <b>${fmt(Math.round(st.avgCouple * 10) / 10)}</b> vs ${fmt(Math.round(st.prev.avgCouple * 10) / 10)}` : ""}</p>` : ""}
     <div class="stats s4">
-      <div class="stat film"><div class="n">${st.counts.filmes}${st.counts.rewatches ? `<small style="font-size:15px"> +${st.counts.rewatches}↻</small>` : ""}</div><div class="l">filmes vistos</div></div>
+      <div class="stat film"><div class="n">${st.counts.filmes}${st.counts.rewatches ? `<small style="font-size:15px"> +${st.counts.rewatches}↻</small>` : ""}</div><div class="l">${filmLbl}</div></div>
       <div class="stat food"><div class="n">${st.counts.rest}</div><div class="l">visitas a restaurantes</div></div>
       <div class="stat show"><div class="n">${st.counts.shows}</div><div class="l">eventos vividos</div></div>
       <div class="stat"><div class="n" style="font-size:${st.showSpend >= 10000 ? 22 : 26}px">${st.showSpend ? brl(st.showSpend) : "—"}</div><div class="l">investido em eventos</div></div>
@@ -257,13 +265,17 @@ function drawRetro() {
     <div class="two" style="margin-bottom:16px">
       <div class="card2" style="margin:0"><h3>Gêneros favoritos</h3><div style="margin-top:8px">${pills(st.topGenres)}</div></div>
       <div class="card2" style="margin:0"><h3>Cozinhas favoritas</h3><div style="margin-top:8px">${pills(st.topCuisines)}</div></div>
+    </div>
+    <div class="two" style="margin-bottom:16px">
+      <div class="card2" style="margin:0"><h3>Diretores / criadores</h3><div style="margin-top:8px">${pills(st.topDirectors)}</div></div>
+      <div class="card2" style="margin:0"><h3>Bairros mais visitados</h3><div style="margin-top:8px">${pills(st.topBairros)}</div></div>
     </div>`}
     <div class="acts">${st.counts.total > 0 ? `<button type="button" class="btn primary" data-act="shareretro" data-y="${esc(R.year)}">${ico("share", 16)} Compartilhar retrospectiva</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-act="featclose">Fechar</button></div>
   </div>`;
 }
 function closeFeat() {
   const ov = $("#feat");
-  ROUL = null; RETRO = null;
+  ROUL = null; RETRO = null; LISTS = null;
   ov.hidden = true;
   document.body.style.overflow = $("#modal").hidden && $("#tmx").hidden ? "" : "hidden";
   restoreFocus(ov);
@@ -376,7 +388,7 @@ async function shareItemCard(itemId) {
   let y = iy + ih + 64;
   const kindCol = it.kind === "rest" ? "#2E7D4F" : it.kind === "show" ? "#8A5A00" : "#6E1B33";
   ctx.fillStyle = kindCol; ctx.font = "800 28px Manrope, system-ui, sans-serif";
-  ctx.fillText((KNAME[it.kind] || "").toUpperCase() + (it.date ? " · " + fmtRange(it) : ""), ix, y);
+  ctx.fillText((itemKindLabel(it) || "").toUpperCase() + (it.date ? " · " + fmtRange(it) : ""), ix, y);
   y += 66;
   ctx.fillStyle = "#2A0F18"; ctx.font = "800 58px 'Bricolage Grotesque', system-ui, sans-serif";
   const tLines = wrapLines(ctx, it.title || "", iw, 2);
@@ -479,17 +491,72 @@ async function shareRetroCard(year) {
   await shareCanvasBlob(c, `nos-dois-retrospectiva-${year}.png`, `Nós Dois — Retrospectiva ${year}`);
 }
 
-/* 5. Exportar evento da Agenda para calendário (.ics) */
+/* 5. Exportar evento(s) da Agenda para calendário (.ics) */
+function downloadICS(filename, ics, okMsg) {
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(okMsg);
+}
 function exportICS(itemId) {
   const it = findIt(itemId);
   if (!it || !it.date) { toast("Defina uma data primeiro"); return; }
-  const ics = buildICS(it);
   const slug = norm(it.title || "evento").replace(/\s+/g, "-").slice(0, 40) || "evento";
-  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${slug}.ics`;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  toast("Evento exportado (.ics)");
+  downloadICS(`${slug}.ics`, buildICS(it), "Evento exportado (.ics)");
+}
+function exportAgendaICS() {
+  const today = todayStr();
+  let list = S.items.filter(i => i.status === "quero" && i.date && i.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+  if (!list.length) list = S.items.filter(i => i.status === "quero" && i.date).sort((a, b) => a.date.localeCompare(b.date));
+  if (!list.length) { toast("Nenhum programa agendado para exportar"); return; }
+  downloadICS(`nos-dois-agenda-${today}.ics`, buildBatchICS(list), `${list.length} ${list.length === 1 ? "programa exportado" : "programas exportados"} (.ics)`);
+}
+
+/* 7. Listas / Coleções temáticas */
+let LISTS = null;
+function openLists(activeId = null) {
+  LISTS = { activeId, q: "" };
+  const ov = $("#feat");
+  saveFocus(ov);
+  ov.hidden = false; document.body.style.overflow = "hidden";
+  drawLists();
+  setTimeout(() => ov.querySelector('[data-act="featclose"]')?.focus(), 20);
+}
+function drawLists() {
+  const L = LISTS, ov = $("#feat"); if (!L || !ov) return;
+  const lists = S.lists || [];
+  if (L.activeId) {
+    const cur = lists.find(x => x.id === L.activeId);
+    if (!cur) { L.activeId = null; return drawLists(); }
+    const byId = new Map(S.items.map(i => [i.id, i]));
+    const members = (cur.ids || []).map(id => byId.get(id)).filter(Boolean);
+    const qn = norm(L.q);
+    const cands = qn.length >= 2 ? S.items.filter(i => !(cur.ids || []).includes(i.id) && norm(i.title + " " + (i.where || "") + " " + (i.cuisine || "")).includes(qn)).slice(0, 8) : [];
+    const rows = members.map(it => `<div class="attrow"><span class="tag ${it.kind === "rest" ? "rest" : it.kind === "show" ? "show" : ""}" style="flex:none">${esc(itemKindLabel(it))}</span><button type="button" class="attn" data-act="retroopen" data-id="${it.id}">${esc(it.title)}${it.rating != null ? ` · ★ ${fmt(it.rating)}` : ""}</button><button type="button" class="x" data-act="listrmitem" data-lid="${cur.id}" data-id="${it.id}" aria-label="Remover da lista">✕</button></div>`).join("");
+    ov.innerHTML = `<div class="sheet wide">
+      <div class="m-head"><div style="display:flex;gap:8px;align-items:center"><button type="button" class="btn sm" data-act="listback">‹ Listas</button><h2>${esc(cur.name)}</h2></div><button type="button" class="x" data-act="featclose" aria-label="Fechar">✕</button></div>
+      ${cur.desc ? `<p class="muted" style="margin:-4px 0 14px">${esc(cur.desc)}</p>` : ""}
+      <div class="fld"><label class="f" for="listAddQ">Adicionar item à lista</label><input type="search" id="listAddQ" value="${esc(L.q)}" placeholder="Buscar filme, série, restaurante ou evento…"></div>
+      ${cands.length ? `<div class="osmhits" style="margin:-6px 0 14px">${cands.map(c => `<button type="button" class="osmhit" data-act="listadditem" data-lid="${cur.id}" data-id="${c.id}"><b>${esc(c.title)}</b><small>${esc([itemKindLabel(c), c.year || c.cuisine || c.etype, c.where].filter(Boolean).join(" · "))}</small></button>`).join("")}</div>` : ""}
+      <div class="card2" style="margin:0 0 12px"><h3>Itens (${members.length})</h3>${rows || '<p class="muted" style="font-size:13.5px;margin-top:8px">Nenhum item nesta lista ainda. Use a busca acima ou marque a lista ao editar um registro.</p>'}</div>
+      <div class="acts"><button type="button" class="btn danger" data-act="listdel" data-lid="${cur.id}">Excluir lista</button><span class="grow"></span><button type="button" class="btn" data-act="featclose">Fechar</button></div>
+    </div>`;
+    return;
+  }
+  const cards = lists.map(l => {
+    const cnt = (l.ids || []).filter(id => S.items.some(i => i.id === id)).length;
+    return `<div class="lcard" role="button" tabindex="0" data-act="listopen" data-lid="${l.id}"><div class="info"><b>${esc(l.name)}</b><small>${esc(l.desc || "Coleção temática")}</small></div><span class="pill">${cnt} ${cnt === 1 ? "item" : "itens"}</span></div>`;
+  }).join("");
+  ov.innerHTML = `<div class="sheet" style="max-width:560px">
+    <div class="m-head"><h2>${ico("list", 22)} Listas temáticas</h2><button type="button" class="x" data-act="featclose" aria-label="Fechar">✕</button></div>
+    <div class="card2" style="margin:0 0 14px"><h3>Nova lista</h3>
+      <div class="fld" style="margin-top:8px"><input type="text" id="nl_name" placeholder="ex.: Date night, Clássicos de sexta, Viagem SP" aria-label="Nome da lista"></div>
+      <div style="display:flex;gap:8px"><input type="text" id="nl_desc" placeholder="Descrição curta (opcional)" aria-label="Descrição da lista" style="flex:1"><button type="button" class="btn primary sm" data-act="listcreate">${ico("plus", 15)} Criar</button></div>
+    </div>
+    ${cards || '<div class="empty"><p class="muted">Crie listas temáticas para agrupar filmes, séries, restaurantes e eventos juntos.</p></div>'}
+    <div class="acts"><span class="grow"></span><button type="button" class="btn" data-act="featclose">Fechar</button></div>
+  </div>`;
 }
 
 /* 6. Rewatches para filmes */

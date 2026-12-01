@@ -31,6 +31,7 @@ firestore.rules      ← regras de segurança do Firestore
 Requer Node 20+ (CI usa Node 22).
 
 - `npm test` — executa os testes unitários (`node --test tests/*.test.mjs`).
+- `npm run test:e2e` — executa o build e a suíte E2E no Playwright (`tests/e2e/`).
 - `npm run build` — gera `public/` minificado e valida a sintaxe do JS.
 - `npm run dev` — faz o build e sobe servidor local em `http://localhost:5173`.
 - `npm run deploy` — faz o build e publica Hosting + `firestore.rules` no projeto `nos-dois-87ec5`.

@@ -8,7 +8,8 @@ import {
   syHash, sigOf, imgSig, syncable, idKey, fillMissing,
   classifyLB, importLBItems, mergeSyncItem,
   osmCuisine, osmFlags, osmExtraTags,
-  haversineKm, itemDates, buildICS, computeRetro
+  haversineKm, itemDates, buildICS, buildBatchICS, computeRetro,
+  isSeries, itemKindLabel, cuisineTheme
 } from "../src/lib/pure.js";
 
 describe("string & security helpers", () => {
@@ -384,6 +385,62 @@ describe("Stage 3 helpers (haversineKm, itemDates, buildICS, computeRetro)", () 
     assert.equal(st.diverged[0].item.title, "R1");
     assert.equal(st.topGenres[0][0], "Drama");
     assert.equal(st.topCuisines[0][0], "Japonesa");
+  });
+});
+
+describe("Stage 5 helpers (series, cuisineTheme, buildBatchICS, retro v2)", () => {
+  it("isSeries and itemKindLabel distinguish series as a film subcategory", () => {
+    const mov = { kind: "filme", title: "Duna" };
+    const ser = { kind: "filme", sub: "serie", title: "Severance", seasons: "2", progress: "T2 · E05" };
+    assert.equal(isSeries(mov), false);
+    assert.equal(isSeries(ser), true);
+    assert.equal(itemKindLabel(mov), "Filme");
+    assert.equal(itemKindLabel(ser), "Série");
+    assert.equal(itemKindLabel({ kind: "rest" }), "Restaurante");
+    const ics = buildICS({ ...ser, id: "s1", date: "2026-09-10" });
+    assert.match(ics, /SUMMARY:📺 Severance/);
+    assert.match(ics, /Progresso: T2 · E05/);
+  });
+
+  it("cuisineTheme returns tailored emoji and gradient by cuisine", () => {
+    assert.equal(cuisineTheme("Japonesa").emoji, "🍣");
+    assert.equal(cuisineTheme("Pizzaria").emoji, "🍕");
+    assert.equal(cuisineTheme("Coquetelaria / Drinks").emoji, "🍸");
+    assert.equal(cuisineTheme("Café / Padaria").emoji, "☕");
+    assert.equal(cuisineTheme("").emoji, "🍽️");
+  });
+
+  it("buildBatchICS bundles multiple scheduled items into one VCALENDAR", () => {
+    const ics = buildBatchICS([
+      { id: "a", kind: "filme", title: "Filme A", date: "2026-10-01" },
+      { id: "b", kind: "rest", title: "Rest B", date: "2026-10-05", where: "Batel" },
+      { id: "c", kind: "show", title: "Sem data" }
+    ]);
+    assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 2);
+    assert.equal((ics.match(/END:VEVENT/g) || []).length, 2);
+    assert.match(ics, /UID:a@nos-dois/);
+    assert.match(ics, /UID:b@nos-dois/);
+    assert.equal(buildBatchICS([]), "");
+  });
+
+  it("computeRetro v2 tracks series count, topDirectors, topBairros and previous year comparison", () => {
+    const items = [
+      { kind: "filme", title: "M1", status: "visto", date: "2026-01-10", director: "Denis Villeneuve", ra: 9, rb: 9, rating: 9 },
+      { kind: "filme", sub: "serie", title: "S1", status: "visto", date: "2026-02-15", director: "Dan Erickson", ra: 10, rb: 9, rating: 9.5 },
+      { kind: "rest", title: "R1", status: "visto", date: "2026-03-10", where: "Batel", cuisine: "Italiana", ra: 8, rb: 8, rating: 8 },
+      { kind: "rest", title: "R2", status: "visto", date: "2026-04-10", where: "Batel", cuisine: "Japonesa", ra: 9, rb: 9, rating: 9 },
+      { kind: "filme", title: "Old1", status: "visto", date: "2025-06-01", ra: 7, rb: 7, rating: 7 }
+    ];
+    const st = computeRetro(items, "2026");
+    assert.equal(st.counts.filmes, 2);
+    assert.equal(st.counts.movies, 1);
+    assert.equal(st.counts.series, 1);
+    assert.equal(st.topBairros[0][0], "Batel");
+    assert.equal(st.topBairros[0][1], 2);
+    assert.ok(st.topDirectors.some(([d]) => d === "Denis Villeneuve"));
+    assert.equal(st.prev.year, "2025");
+    assert.equal(st.prev.total, 1);
+    assert.equal(st.prev.avgCouple, 7);
   });
 });
 

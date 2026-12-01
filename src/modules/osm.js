@@ -342,6 +342,12 @@ async function osmFetchPhotosBatch() {
 
 function osmCard() {
   const f = ui.osf, chk = (k, l) => `<label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0"><input type="checkbox" data-osf="${k}" ${f[k] ? "checked" : ""}> ${l}</label>`;
+  const rests = S.items.filter(i => i.kind === "rest");
+  const withImg = rests.filter(i => hasImg(i.id)).length;
+  const pct = rests.length ? Math.round((withImg / rests.length) * 100) : 0;
+  const vis = rests.filter(i => i.status === "visto" || i.edited);
+  const visImg = vis.filter(i => hasImg(i.id)).length;
+  const covHTML = rests.length ? `<div style="margin:8px 0 10px"><p class="muted" style="font-size:12.5px">Cobertura de fotos: <b>${withImg}</b> de <b>${rests.length}</b> restaurantes (${pct}%)${vis.length ? ` · visitados/editados: <b>${visImg}/${vis.length}</b>` : ""}</p><div class="cov-bar"><div class="cov-fill" style="width:${pct}%"></div></div></div>` : "";
   return `<div class="card2" id="sec-imp-osm"><h3>Importar restaurantes de Curitiba (OpenStreetMap)</h3><p class="muted" style="font-size:14px">Traz os lugares de comer e beber mapeados em Curitiba, com endereço, bairro, cozinha, telefone, site, Instagram, horário e comodidades quando existem. Eles entram em “Quero ir”, sem nota. Pode importar de novo: nada é duplicado. Leva alguns minutos e depende dos servidores públicos do OpenStreetMap, que às vezes ficam lentos.</p>
   <div class="fld" style="margin-top:12px"><label class="f" for="osmName">Buscar um restaurante pelo nome</label><input type="search" id="osmName" placeholder="ex.: Madalosso" autocomplete="off"><div id="osmNameOut" style="margin-top:8px">${osmFindInner("cfg")}</div></div>
   <p class="muted" style="font-size:14px;margin-top:14px">Ou importe a cidade inteira:</p>
@@ -350,6 +356,7 @@ function osmCard() {
   <div class="out" id="osmOut" ${ui.osm ? "" : "hidden"}>${ui.osm || ""}</div>
   <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
     <p class="muted" style="font-size:13.5px"><b>Fotos automáticas (gratuito):</b> busca fotos públicas no OpenStreetMap, Wikimedia Commons e Panoramax para restaurantes visitados ou editados sem foto, com mini-mapa estilizado quando não houver foto.</p>
+    ${covHTML}
     <div class="btns"><button class="btn" data-act="osmimgs">Completar fotos dos restaurantes</button><button class="btn" data-act="osmimgstop">Parar</button></div>
     <div class="out" id="osmImgOut" ${ui.osmImg ? "" : "hidden"}>${ui.osmImg || ""}</div>
   </div>

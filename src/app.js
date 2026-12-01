@@ -12,7 +12,7 @@ document.addEventListener("click", async e => {
     case "nav": go(t.dataset.sec, t.dataset.to); break;
     case "add": {
       const s = ui.sec;
-      if (s === "filmes") openEditor(null, "filme", { status: ui.filmes.st === "quero" ? "quero" : "visto" });
+      if (s === "filmes") openEditor(null, "filme", { status: ui.filmes.st === "quero" ? "quero" : "visto", sub: ui.filmes.sub === "serie" ? "serie" : "" });
       else if (s === "rest") openEditor(null, "rest", { status: ui.rest.st === "quero" ? "quero" : "visto" });
       else if (s === "eventos") openEditor(null, "show", { status: ui.shows.st === "quero" ? "quero" : "visto" });
       else openEditor(null, "filme", { status: s === "agenda" ? "quero" : "visto" });
@@ -49,12 +49,61 @@ document.addEventListener("click", async e => {
     case "concluir": e.stopPropagation(); openEditor(id, null, { status: "visto" }); break;
     case "agendar": e.stopPropagation(); openEditor(id, null, { focus: "date" }); break;
     case "ics": e.stopPropagation(); exportICS(id); break;
+    case "icsbatch": exportAgendaICS(); break;
+    case "listsopen": openLists(); break;
+    case "listcreate": {
+      const name = ($("#nl_name") && $("#nl_name").value || "").trim();
+      const desc = ($("#nl_desc") && $("#nl_desc").value || "").trim();
+      if (!name) { toast("Dê um nome para a lista"); $("#nl_name")?.focus(); break; }
+      S.lists = [...(S.lists || []), { id: uid(), name, desc, ids: [] }];
+      save(); drawLists(); render(); toast("Lista criada");
+      break;
+    }
+    case "listopen": if (LISTS) { LISTS.activeId = t.dataset.lid; LISTS.q = ""; drawLists(); } break;
+    case "listback": if (LISTS) { LISTS.activeId = null; LISTS.q = ""; drawLists(); } break;
+    case "listadditem": {
+      const l = (S.lists || []).find(x => x.id === t.dataset.lid);
+      if (l && id && !(l.ids || []).includes(id)) { l.ids = [...(l.ids || []), id]; save(); LISTS.q = ""; drawLists(); toast("Adicionado à lista"); }
+      break;
+    }
+    case "listrmitem": {
+      const l = (S.lists || []).find(x => x.id === t.dataset.lid);
+      if (l) { l.ids = (l.ids || []).filter(x => x !== id); save(); drawLists(); }
+      break;
+    }
+    case "listdel": {
+      if (await askConfirm("Esta lista temática será excluída (os registros continuam salvos).", "Excluir lista")) {
+        S.lists = (S.lists || []).filter(x => x.id !== t.dataset.lid);
+        save(); if (LISTS) LISTS.activeId = null; drawLists(); render(); toast("Lista excluída");
+      }
+      break;
+    }
     case "sharecard": e.stopPropagation(); shareItemCard(id); break;
     case "shareretro": shareRetroCard(t.dataset.y); break;
     case "close": closeModal(); break;
     case "save": saveEditor(); break;
-    case "del": if (await askConfirm("Este registro e a foto serão apagados.", "Excluir")) { syncDelete(ED.id); S.items = S.items.filter(i => i.id !== ED.id); delImg(ED.id); save(); closeModal(); render(); toast("Excluído"); } break;
+    case "del": if (await askConfirm("Este registro e a foto serão apagados.", "Excluir")) { syncDelete(ED.id); S.items = S.items.filter(i => i.id !== ED.id); (S.lists || []).forEach(l => { l.ids = (l.ids || []).filter(x => x !== ED.id); }); delImg(ED.id); save(); closeModal(); render(); toast("Excluído"); } break;
     case "setkind": { const title = $("#f_title")?.value || "", st = ED.it.status; openEditor(null, t.dataset.kind, { status: st, title, date: ED.it.date }); break; }
+    case "setsub": { readForm(); ED.it.sub = t.dataset.sub === "serie" ? "serie" : "filme"; drawEditor(); break; }
+    case "fsub": { ui.filmes.sub = t.dataset.sub || ""; ui.filmes.n = 60; render(); break; }
+    case "edlist": { if (!ED) break; const lid = t.dataset.lid; if (ED.listIds.has(lid)) ED.listIds.delete(lid); else ED.listIds.add(lid); t.setAttribute("aria-pressed", String(ED.listIds.has(lid))); break; }
+    case "photourl": { if (!ED) break; readForm(); ED.urlMode = !ED.urlMode; drawEditor(); if (ED.urlMode) setTimeout(() => $("#fPhUrl")?.focus(), 30); break; }
+    case "photourlgo": {
+      if (!ED) break;
+      const u = safeUrl($("#fPhUrl") && $("#fPhUrl").value);
+      if (!u) { toast("Cole um link http:// ou https:// válido"); break; }
+      toast("Baixando imagem…");
+      const raw = await fetchBlobSafe(u, 12000);
+      if (!raw) { toast("Não consegui baixar (o site pode bloquear acesso direto). Salve a foto e use Adicionar foto."); break; }
+      try {
+        readForm();
+        const b = await resizeImage(raw);
+        if (ED._rev && ED.preview && ED.preview.startsWith("blob:")) try { URL.revokeObjectURL(ED.preview); } catch (err) { }
+        ED.photo = b; ED.preview = URL.createObjectURL(b); ED._rev = true; ED.urlMode = false;
+        drawEditor(); toast("Imagem carregada");
+      } catch (err) { toast("Não consegui processar essa imagem"); }
+      break;
+    }
     case "setst": {
       readForm(); ED.it.status = t.dataset.st; if (ED.it.kind === "filme" && ED.it.status === "quero") ED.it.want = true;
       if (ED.it.status === "visto" && (!ED.it.date || ED.it.date > todayStr())) ED.it.date = todayStr();
@@ -158,7 +207,7 @@ document.addEventListener("click", async e => {
     case "txedit": closeExplorer(); openEditor(id); break;
     case "backup": exportBackup(); break;
     case "csv": exportCSV(); break;
-    case "wipe": if (await askConfirm("Todos os filmes, restaurantes e fotos deste aparelho serão apagados. Faça um backup antes.", "Apagar tudo")) { S = { v: 1, names: S.names, items: [], theme: S.theme, catalogV: 1 }; IMG_KEYS.clear(); ATT_KEYS.clear(); mediaCacheClear(); syReset(); await dbWrite("img", s => s.clear()); save(); ui.imp = ui.pst = ""; renderShell(); render(); toast("Tudo apagado"); } break;
+    case "wipe": if (await askConfirm("Todos os filmes, restaurantes e fotos deste aparelho serão apagados. Faça um backup antes.", "Apagar tudo")) { S = { v: 1, names: S.names, items: [], lists: [], theme: S.theme, catalogV: 1 }; IMG_KEYS.clear(); ATT_KEYS.clear(); mediaCacheClear(); syReset(); await dbWrite("img", s => s.clear()); save(); ui.imp = ui.pst = ""; renderShell(); render(); toast("Tudo apagado"); } break;
   }
 });
 
@@ -167,7 +216,7 @@ document.addEventListener("keydown", e => {
     const ov = !$("#dlg").hidden ? $("#dlg") : !$("#attv").hidden ? $("#attv") : !$("#feat").hidden ? $("#feat") : !$("#tmx").hidden ? $("#tmx") : !$("#modal").hidden ? $("#modal") : null;
     if (ov) trapTab(e, ov);
   }
-  if (e.key === "Escape") { if (!$("#dlg").hidden) { $("#dlg").click(); } else if (AV) closeAtt(); else if (ROUL || RETRO) closeFeat(); else if (TX) closeExplorer(); else if (ED) closeModal(); }
+  if (e.key === "Escape") { if (!$("#dlg").hidden) { $("#dlg").click(); } else if (AV) closeAtt(); else if (ROUL || RETRO || LISTS) closeFeat(); else if (TX) closeExplorer(); else if (ED) closeModal(); }
   if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
 });
 
@@ -184,6 +233,7 @@ document.addEventListener("input", e => {
   if (t.dataset.fdir !== undefined || t.dataset.fcast !== undefined) { if (t.dataset.fdir !== undefined) ui.filmes.dir = t.value; else ui.filmes.cast = t.value; ui.filmes.n = 60; debouncedList("filme"); return; }
   if (t.dataset.sart !== undefined) { ui.shows.art = t.value; ui.shows.n = 60; debouncedList("show"); return; }
   if (t.dataset.txq !== undefined && TX) { TX.q = t.value; clearTimeout(txT); txT = setTimeout(() => { TX.detail = null; TX.person = null; txLoad(true); }, 450); return; }
+  if (t.id === "listAddQ" && LISTS) { LISTS.q = t.value; drawLists(); const inp = $("#listAddQ"); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } return; }
   if (t.dataset.q) { const u = ui[t.dataset.q]; u.q = t.value; u.n = 60; debouncedList(KOF[t.dataset.q]); }
 });
 
