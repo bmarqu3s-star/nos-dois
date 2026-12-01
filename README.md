@@ -1,43 +1,50 @@
-# Nós Dois — publicação no Firebase Hosting (plano Spark)
+# Nós Dois — diário a dois (PWA no Firebase Hosting, plano Spark)
 
-App estático (um arquivo HTML) instalável no celular e no computador. Custo: R$ 0. O plano Spark não pede cartão.
+PWA instalável no celular e no computador para o casal registrar **filmes**, **restaurantes (Mesa)**, **eventos (shows/festivais)** e **agenda**, com funcionamento offline-first e sincronização gratuita no plano Spark do Firebase.
+
+## Funcionalidades principais
+- **Filmes:** lista "Queremos ver", "Já vimos", "Por avaliar", notas individuais e média do casal, rewatches, importação do Letterboxd e explorador integrado ao **TMDB** (pôsteres, sinopse, elenco, trailers e onde assistir no Brasil).
+- **Mesa (Restaurantes):** visitas por lugar, ranking, sugestões (com filtro "aberto agora" e custo-benefício), importação de Curitiba via **OpenStreetMap** (Overpass/Nominatim) com fotos Nível A (Wikimedia Commons/Wikidata), **mapa** e **roleta** para decidir onde ir.
+- **Eventos:** festivais, raves e shows com line-up, custo, status do ingresso, anexos de ingresso/line-up (foto ou PDF offline via `pdf.js`) e painel do "dia do evento".
+- **Agenda & Retrospectiva:** visão lista/calendário, exportação `.ics`, **retrospectiva anual** e geração de **card compartilhável**.
+- **Sincronização do casal (offline-first):** dados locais no IndexedDB com sincronização incremental via Login Google + Firestore (regras em `firestore.rules`), além de backup/restauração em JSON.
 
 ## Estrutura
-
 ```
-src/index.html      ← o app (é aqui que se edita)
-src/sw.js           ← modelo do service worker (funciona sem internet)
-scripts/build.mjs   ← copia para public/ e carimba a versão pelo hash do conteúdo
-public/             ← o que vai ao ar (index.html, sw.js e version.json são gerados)
-firebase.json       ← hospedagem e cabeçalhos de cache
+src/
+  index.html         ← template HTML
+  styles.css         ← tema único Caldeirão
+  lib/pure.js        ← funções puras (cobertas por testes unitários)
+  modules/           ← state, sync, osm, tmdb, features, editor, views
+  app.js             ← bootstrap e navegação
+  data/catalog.js    ← catálogo inicial (compilado para public/catalog.json)
+  sw.js              ← template do Service Worker
+  vendor/            ← pdf.js local (offline)
+scripts/build.mjs    ← concatena, minifica CSS/JS, valida sintaxe e carimba versão
+tests/pure.test.mjs  ← suíte de testes unitários (node --test)
+public/              ← artefatos gerados para publicação no Firebase Hosting
+firestore.rules      ← regras de segurança do Firestore
+.github/workflows/   ← CI (testes + build) e deploy automático no push para main
 ```
 
-## Primeira publicação (uma vez)
+## Comandos
+Requer Node 20+ (CI usa Node 22).
 
-Precisa do Node 20 ou mais novo.
+- `npm test` — executa os testes unitários (`node --test tests/*.test.mjs`).
+- `npm run build` — gera `public/` minificado e valida a sintaxe do JS.
+- `npm run dev` — faz o build e sobe servidor local em `http://localhost:5173`.
+- `npm run deploy` — faz o build e publica Hosting + `firestore.rules` no projeto `nos-dois-87ec5`.
+- `npm run deploy:site` — publica apenas o Hosting.
 
-1. **Entrar:** `npm run login` (abre o navegador; entre com a conta Google de vocês).
-2. **Criar o projeto** em https://console.firebase.google.com › Adicionar projeto. Sugestão de nome: `nos-dois-lua-bruno` (o nome vira o endereço, então precisa ser único). Desative o Google Analytics. O plano Spark já é o padrão.
-3. **Hosting:** no console, abra Hosting › Começar e só clique em avançar até o fim (a publicação em si é pelo terminal).
-4. **Ligar a pasta ao projeto:** `npm run projeto` e escolha o projeto criado.
-5. **Publicar:** `npm run deploy`. No final aparece o endereço `https://<projeto>.web.app`.
+## Primeira publicação / Deploy automático
+1. **Entrar no Firebase CLI:** `npm run login`.
+2. **Publicar manualmente:** `npm run deploy` (publica em `https://nos-dois-87ec5.web.app`).
+3. **Deploy automático (GitHub Actions):** o workflow [ci.yml](.github/workflows/ci.yml) roda testes e build em todo push/PR e publica automaticamente no Firebase Hosting ao dar push na `main` caso o secret `FIREBASE_SERVICE_ACCOUNT` esteja configurado no repositório. *(Obs.: alterações em `firestore.rules` continuam sendo publicadas via `npm run deploy`.)*
 
 ## Instalar no celular
-
 - **iPhone (Safari):** abrir o endereço › Compartilhar › Adicionar à Tela de Início.
 - **Android (Chrome):** menu ⋮ › Instalar app.
 - **Computador (Chrome/Edge):** ícone de instalar na barra de endereço.
 
-## Atualizar depois
-
-Editou `src/index.html`? Rode `npm run deploy`. Quem já instalou vê o aviso **“Nova versão disponível · Atualizar”**. Nada para reinstalar.
-
-Para testar antes no computador: `npm run dev` e abra http://localhost:5173.
-
-## Onde ficam os dados
-
-Cada aparelho guarda os dados no próprio navegador (IndexedDB), e funciona sem internet. Para levar o diário de um celular para o outro: Ajustes › Backup › Baixar, e Restaurar no outro. Sincronização automática entre os dois (login Google + Firestore, como no Monitoramento Pets) é a próxima etapa.
-
 ## TMDB: explorar, pôsteres e fichas
-
-Em Ajustes › Pôsteres brasileiros e dados (TMDB), cole uma chave gratuita de https://www.themoviedb.org/settings/api e toque em Buscar. Em Filmes › Explorar no TMDB dá para buscar qualquer filme ou pessoa, ver em cartaz e em breve, receber sugestões parecidas com os filmes de nota alta e adicionar tudo com ficha completa (sinopse, elenco, equipe, onde assistir no Brasil, trailer). O botão Completar o que falta preenche os filmes que já estão no app. A chave fica só no aparelho.
+Em **Ajustes › Pôsteres brasileiros e dados (TMDB)**, cole uma chave gratuita de https://www.themoviedb.org/settings/api. A chave fica salva apenas no aparelho e não vai para backup ou nuvem.
