@@ -1,0 +1,258 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {uid} (Firebase Auth UID)
+    // Fields:
+    //   - cid: string (required, 1..128 chars) - ID of the user's couple space
+    //
+    // Collection: invites
+    // Document ID: {code} (8..32 char random invite code)
+    // Fields:
+    //   - cid: string (required, 1..128 chars) - target couple ID (caller must be a member)
+    //   - by: string (required, == request.auth.uid) - creator UID
+    //   - exp: int (required, epoch ms, > now && <= now + 7d + 60s) - expiration timestamp
+    //
+    // Collection: couples
+    // Document ID: {cid} (auto-generated ID)
+    // Fields:
+    //   - members: list<string> (required, size 1 on create, max 2 via valid invite) - member UIDs
+    //   - names: list<string> (required, size 2, each <= 80 chars) - partner display names
+    //   - createdAt: timestamp (required, == request.time on create, immutable)
+    //   - v: int (required, == 1 on create, immutable) - schema version
+    //   - people: map<uid, { n: string <= 120, e: string <= 254 }> (optional, keys subset of members)
+    //   - lists: list (optional, size <= 100) - custom list definitions
+    //   - invite: string (optional, 8..32 chars, set only during 2nd member join)
+    //
+    // Subcollection: couples/{cid}/items/{itemId}
+    // Fields:
+    //   - j: string (required, <= 200000 chars) - serialized item JSON (or "" on tombstone)
+    //   - u: timestamp (required, == request.time) - server update timestamp
+    //   - by: string (required, == request.auth.uid) - last editor UID
+    //   - del: bool (optional) - tombstone flag for soft deletes
+    //
+    // Subcollection: couples/{cid}/imgs/{imgId}
+    // Fields:
+    //   - d: string (required, <= 950000 chars) - data URL image payload (or "" on tombstone)
+    //   - u: timestamp (required, == request.time) - server update timestamp
+    //   - del: bool (optional) - tombstone flag for soft deletes
+    //
+    // Subcollection: couples/{cid}/files/{fileId}
+    // Fields:
+    //   - d: string (required, <= 750000 chars) - chunked attachment data URL slice
+    //   - i: int (required, 0 <= i < 20) - chunk index
+    //   - u: timestamp (required, == request.time) - server update timestamp
+    //
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isMember(cid) {
+      return isAuthenticated()
+        && cid is string
+        && cid.size() > 0
+        && cid.size() <= 128
+        && exists(/databases/$(database)/documents/couples/$(cid))
+        && request.auth.uid in get(/databases/$(database)/documents/couples/$(cid)).data.members;
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 8 && code.size() <= 32;
+    }
+
+    function isValidNames(names) {
+      return names is list
+        && names.size() == 2
+        && names[0] is string && names[0].size() <= 80
+        && names[1] is string && names[1].size() <= 80;
+    }
+
+    function isValidPersonEntry(entry) {
+      return entry is map
+        && entry.keys().hasOnly(['n', 'e'])
+        && (!('n' in entry) || (entry.n is string && entry.n.size() <= 120))
+        && (!('e' in entry) || (entry.e is string && entry.e.size() <= 254));
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    function isValidUserDoc(data) {
+      return hasOnlyAllowedFields(data, ['cid'])
+        && hasRequiredFields(data, ['cid'])
+        && data.cid is string
+        && data.cid.size() > 0
+        && data.cid.size() <= 128;
+    }
+
+    function isValidInvite(data) {
+      return hasOnlyAllowedFields(data, ['cid', 'by', 'exp'])
+        && hasRequiredFields(data, ['cid', 'by', 'exp'])
+        && data.by == request.auth.uid
+        && data.cid is string
+        && data.cid.size() > 0
+        && data.cid.size() <= 128
+        && data.exp is int
+        && data.exp > request.time.toMillis()
+        && data.exp <= request.time.toMillis() + 7 * 86400000 + 60000;
+    }
+
+    function isValidCoupleCreate(data) {
+      return hasOnlyAllowedFields(data, ['members', 'names', 'createdAt', 'v'])
+        && hasRequiredFields(data, ['members', 'names', 'createdAt', 'v'])
+        && data.members == [request.auth.uid]
+        && isValidNames(data.names)
+        && data.createdAt == request.time
+        && data.v == 1;
+    }
+
+    function isValidPeopleUpdate() {
+      let after = request.resource.data.people;
+      let uid = request.auth.uid;
+      return after is map
+        && after.size() <= 2
+        && after.keys().hasOnly(resource.data.members)
+        && uid in after
+        && isValidPersonEntry(after[uid])
+        && (
+          !('people' in resource.data)
+            ? after.keys().hasOnly([uid])
+            : after.diff(resource.data.people).affectedKeys().hasOnly([uid])
+        );
+    }
+
+    function isValidCoupleMemberUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return request.auth.uid in resource.data.members
+        && hasOnlyAllowedFields(request.resource.data, ['members', 'names', 'createdAt', 'v', 'people', 'lists', 'invite'])
+        && request.resource.data.members == resource.data.members
+        && changed.hasOnly(['names', 'people', 'lists'])
+        && (!('names' in changed) || isValidNames(request.resource.data.names))
+        && (!('lists' in changed) || (request.resource.data.lists is list && request.resource.data.lists.size() <= 100))
+        && (!('people' in changed) || isValidPeopleUpdate());
+    }
+
+    function isValidCoupleJoin(cid) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let code = request.resource.data.invite;
+      return resource.data.members is list
+        && resource.data.members.size() == 1
+        && !(request.auth.uid in resource.data.members)
+        && hasOnlyAllowedFields(request.resource.data, ['members', 'names', 'createdAt', 'v', 'people', 'lists', 'invite'])
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && changed.hasOnly(['members', 'invite'])
+        && isValidCode(code)
+        && exists(/databases/$(database)/documents/invites/$(code))
+        && get(/databases/$(database)/documents/invites/$(code)).data.cid == cid
+        && get(/databases/$(database)/documents/invites/$(code)).data.exp > request.time.toMillis();
+    }
+
+    function isValidItem(data) {
+      return hasOnlyAllowedFields(data, ['j', 'u', 'by', 'del'])
+        && hasRequiredFields(data, ['j', 'u', 'by'])
+        && data.j is string
+        && data.j.size() <= 200000
+        && data.by == request.auth.uid
+        && data.u == request.time
+        && (!('del' in data) || data.del is bool);
+    }
+
+    function isValidImg(data) {
+      return hasOnlyAllowedFields(data, ['d', 'u', 'del'])
+        && hasRequiredFields(data, ['d', 'u'])
+        && data.d is string
+        && data.d.size() <= 950000
+        && data.u == request.time
+        && (!('del' in data) || data.del is bool);
+    }
+
+    function isValidFileChunk(data) {
+      return hasOnlyAllowedFields(data, ['d', 'i', 'u'])
+        && hasRequiredFields(data, ['d', 'i', 'u'])
+        && data.d is string
+        && data.d.size() <= 750000
+        && data.i is int
+        && data.i >= 0
+        && data.i < 20
+        && data.u == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Each user stores only the pointer to their couple space
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create, update: if isOwner(uid) && isValidUserDoc(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Invites: lookup by exact random code only; never listable or mutable
+    match /invites/{code} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && isValidCode(code)
+        && isValidInvite(request.resource.data)
+        && isMember(request.resource.data.cid);
+      allow update: if false;
+      allow delete: if isAuthenticated() && isMember(resource.data.cid);
+    }
+
+    // Couple space and explicit subcollections
+    match /couples/{cid} {
+      allow create: if isAuthenticated() && isValidCoupleCreate(request.resource.data);
+      allow read: if isAuthenticated() && request.auth.uid in resource.data.members;
+      allow update: if isAuthenticated() && (
+        isValidCoupleMemberUpdate() || isValidCoupleJoin(cid)
+      );
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow read: if isMember(cid);
+        allow create, update: if isMember(cid) && isValidItem(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /imgs/{imgId} {
+        allow read: if isMember(cid);
+        allow create, update: if isMember(cid) && isValidImg(request.resource.data);
+        allow delete: if false;
+      }
+
+      match /files/{fileId} {
+        allow read: if isMember(cid);
+        allow create, update: if isMember(cid) && isValidFileChunk(request.resource.data);
+        allow delete: if isMember(cid);
+      }
+    }
+
+    // Default deny for any other path
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
