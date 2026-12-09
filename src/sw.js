@@ -1,7 +1,7 @@
-/* Nós Dois — service worker. A versão do cache é carimbada pelo build (scripts/build.mjs). */
+/* Nós Dois — service worker. A versão e os assets com hash são carimbados pelo build (scripts/build.mjs). */
 const VERSION = "nos-dois-__VERSION__";
 const EXT = "nos-dois-externos";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "favicon.svg", "icons/icon-192.png", "icons/icon-512.png"];
+const SHELL = ["./", "index.html", "__APP_JS__", "__APP_CSS__", "manifest.webmanifest", "favicon.svg", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))));
@@ -18,11 +18,6 @@ self.addEventListener("fetch", e => {
   const u = new URL(r.url);
   if (u.origin === location.origin && u.pathname.endsWith("/version.json")) {
     e.respondWith(fetch(r, { cache: "no-store" }).catch(() => caches.match(r)));
-    return;
-  }
-  if (u.origin === location.origin && u.pathname.endsWith("/catalog.json")) {
-    // catálogo versionado: acompanha a versão do build e invalida caches antigos automaticamente
-    e.respondWith(caches.open(VERSION).then(async c => { const hit = await c.match(r); if (hit) return hit; const x = await fetch(r); if (x && x.ok) c.put(r, x.clone()); return x; }));
     return;
   }
   if (u.origin === location.origin && u.pathname.includes("/vendor/")) {

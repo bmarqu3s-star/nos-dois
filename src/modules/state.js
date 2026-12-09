@@ -1,35 +1,66 @@
-"use strict";
+import { esc, fmt, isWant, coupleSync } from "../lib/pure.js";
+
+/* ---------- hooks de integração entre módulos (evita ciclos de import) ---------- */
+export const hooks = {
+  renderShell: () => {},
+  render: () => {},
+  go: () => {},
+  invalidatePlaces: () => {},
+  markDirty: () => {},
+  markImgDirty: () => {},
+  syncSoon: () => {},
+  attGC: () => {},
+  attFetchMissing: () => {},
+  fxThemeTransition: null,
+  fxAfterRender: null,
+  fxStampBadge: null,
+  fxConfetti: null,
+  phHTML: () => "",
+  findIt: () => null,
+  getED: () => null,
+  getAV: () => null,
+  openEditor: () => {}
+};
+
 /* ---------- aparelho: detecta iPhone/Android/PWA e ajusta a altura do app ---------- */
-const DEV = (() => {
-  const ua = navigator.userAgent || "", ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const android = /Android/i.test(ua), sa = (navigator.standalone === true) || matchMedia("(display-mode: standalone)").matches;
+export const DEV = (() => {
+  const ua = navigator.userAgent || "";
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const android = /Android/i.test(ua);
+  const sa = (navigator.standalone === true) || matchMedia("(display-mode: standalone)").matches;
   return { ios, android, sa, os: ios ? "ios" : android ? "android" : "desktop" };
 })();
-function fitApp() {
+
+export function fitApp() {
   const de = document.documentElement, iw = innerWidth, ih = (window.visualViewport && visualViewport.height) || innerHeight;
-  const portrait = ih > iw; let h = 0;
-  /* iPhone instalado na tela de início às vezes abre com a janela menor que a tela (barra deslocada): usa a altura real da tela */
-  if (DEV.ios && DEV.sa && portrait) { const sh = Math.max(screen.width, screen.height); if (sh > ih + 8 && sh < ih + 140) h = sh; }
-  de.dataset.os = DEV.os; de.dataset.pwa = DEV.sa ? "1" : "0";
-  if (h) de.style.setProperty("--appH", h + "px"); else de.style.removeProperty("--appH");
-  DEV.info = `${DEV.os}${DEV.sa ? " · app instalado" : " · navegador"} · janela ${iw}×${Math.round(ih)} · tela ${screen.width}×${screen.height} · altura usada ${h || "automática"}`;
-  const e = document.getElementById("devInfo"); if (e) e.textContent = DEV.info;
+  const portrait = ih > iw;
+  let h = 0;
+  /* iPhone instalado na tela de início às vezes abre com a janela menor que a tela: usa a altura real */
+  if (DEV.ios && DEV.sa && portrait) {
+    const sh = Math.max(screen.width, screen.height);
+    if (sh > ih + 8 && sh < ih + 140) h = sh;
+  }
+  de.dataset.os = DEV.os;
+  de.dataset.pwa = DEV.sa ? "1" : "0";
+  if (h) de.style.setProperty("--appH", h + "px");
+  else de.style.removeProperty("--appH");
 }
-fitApp(); ["resize", "orientationchange", "pageshow"].forEach(ev => addEventListener(ev, () => setTimeout(fitApp, 60)));
+fitApp();
+["resize", "orientationchange", "pageshow"].forEach(ev => addEventListener(ev, () => setTimeout(fitApp, 60)));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(fitApp, 60); else flushSave(); });
 addEventListener("pagehide", () => flushSave());
 if (window.visualViewport) visualViewport.addEventListener("resize", () => fitApp());
 
 /* ---------- utilidades de DOM / ícones ---------- */
-const $ = s => document.querySelector(s);
-const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-function debounce(fn, ms = 150) {
+export const $ = s => document.querySelector(s);
+export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+export const sleep = ms => new Promise(r => setTimeout(r, ms));
+export function debounce(fn, ms = 150) {
   let t = null;
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 }
 
-const IC = {
+export const IC = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
   fork: '<path d="M6 3v6a3 3 0 0 0 3 3v9M12 3v6a3 3 0 0 1-3 3M9 3v18M19 21V3c-2.5 1.5-3.5 4-3.5 7.5H19"/>',
@@ -50,7 +81,7 @@ const IC = {
   repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'
 };
-const ico = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+export const ico = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 
 /* ---------- temas (Caldeirão + 5 temas aprovados) ---------- */
 const F = {
@@ -68,10 +99,10 @@ const F = {
 };
 const DEF = {
   chrome: "var(--surface)", chromeInk: "var(--ink)", chromeMuted: "var(--muted)", chromeLine: "var(--line)", chromeAct: "var(--surface2)",
-  hiBg: "var(--surface)", hiInk: "var(--ink)", hiB: "1px solid var(--line)", hiSh: "none", pr: "var(--r)",
-  cardsh: "none", tt: "none", ti: "italic", track: "-.01em", tw: "700", showT: "#8A5A00", onShow: "#FFF7E0"
+  hiBg: "var(--surface)", hiInk: "var(--ink)", hiB: "1px solid var(--line)", hiSh: "none",
+  cardsh: "none", ti: "italic", track: "-.01em", tw: "700", showT: "#8A5A00", onShow: "#FFF7E0"
 };
-const THEMES = [
+export const THEMES = [
   { id: "caldeirao", n: "00", name: "Caldeirão", tag: "Clássico · bordas grossas e adesivos", dark: false, badge: "sticker",
     sw: ["#FBF3DC", "#6E1B33", "#2E7D4F", "#B9E3A0"],
     gf: [F.BRI, F.MAN], serif: "'Bricolage Grotesque', system-ui, sans-serif", sans: "'Manrope', system-ui, sans-serif",
@@ -114,7 +145,9 @@ const THEMES = [
     gr: [["#5E1226", "#160D1C"], ["#4A1F73", "#120E1A"], ["#3A2B3F", "#120F18"], ["#7A1732", "#1A0D16"]],
     v: { bg: "#09080C", surface: "#13111A", surface2: "#1D1928", ink: "#ECE7DF", muted: "#948CA3", line: "#2F2A3D", film: "#9E1F3F", onFilm: "#ECE7DF", filmT: "#E85D82", food: "#C9C5D4", onFood: "#09080C", foodT: "#DCD7E8", gold: "#6B2FA0", onGold: "#ECE7DF", goldT: "#B784EB", showT: "#9E6CE6", onShow: "#09080C", danger: "#F25C78", chrome: "#0E0C14", chromeInk: "#ECE7DF", chromeMuted: "#8C859B", chromeLine: "#2B2538", chromeAct: "#251422", hiBg: "#17121E", hiInk: "#ECE7DF", r: "14px", rb: "999px", rc: "999px", ri: "12px", cardb: "1px solid rgba(201,197,212,.24)", cardsh: "0 14px 34px rgba(0,0,0,.65)", hiB: "1px solid rgba(201,197,212,.32)", hiSh: "0 14px 34px rgba(0,0,0,.6)", emc: "#E85D82", navOn: "#E85D82", bdgBg: "#5E1226", bdgInk: "#ECE7DF", tw: "700", ti: "normal", track: ".02em" } }
 ];
-let CUR = THEMES[0];
+
+export let CUR = THEMES[0];
+export const getTheme = () => CUR;
 
 let SID = 0;
 const SYM = {
@@ -125,17 +158,17 @@ const SYM = {
   polaroid: () => ({ w: 180, h: 140, b: `<g transform="rotate(-9 68 74)"><rect x="26" y="20" width="76" height="96" rx="10" fill="#FFFFFF" stroke="#231942" stroke-width="5"/><rect x="36" y="30" width="56" height="58" rx="6" fill="#C9B6FF"/></g><g transform="rotate(8 118 68)"><rect x="78" y="16" width="76" height="96" rx="10" fill="#FFFFFF" stroke="#231942" stroke-width="5"/><rect x="88" y="26" width="56" height="58" rx="6" fill="#FF7AA2"/></g>` }),
   catedral: () => ({ w: 160, h: 160, b: `<circle cx="80" cy="80" r="64" fill="#13111A" stroke="#C9C5D4" stroke-width="4"/><path d="M80 22 L92 68 L138 80 L92 92 L80 138 L68 92 L22 80 L68 68 Z" fill="#5E1226" stroke="#ECE7DF" stroke-width="3.5"/><circle cx="80" cy="80" r="10" fill="#ECE7DF"/>` })
 };
-function symbol(id, h) {
+export function symbol(id, h) {
   const s = (SYM[id] || SYM.caldeirao)(), w = Math.round(h * s.w / s.h);
-  return `<svg width="${w}" height="${h}" viewBox="${s.x || 0} ${s.y || 0} ${s.w} ${s.h}" role="img" aria-label="Símbolo Nós Dois">${s.b}</svg>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${s.w} ${s.h}" role="img" aria-label="Símbolo Nós Dois">${s.b}</svg>`;
 }
-const brandHTML = (t, h) => `<span class="bsym">${symbol(t.id, h)}</span><span class="bwm" style="${t.wmcss}">${t.wm}</span>`;
+export const brandHTML = (t, h) => `<span class="bsym">${symbol(t.id, h)}</span><span class="bwm" style="${t.wmcss}">${t.wm}</span>`;
 
-function wantBtn(i) {
+export function wantBtn(i) {
   const on = isWant(i);
   return `<button type="button" class="wantbtn ${on ? "on" : ""}" data-act="want" data-id="${i.id}" aria-pressed="${on}" aria-label="${on ? "Tirar de Queremos ver" : "Salvar em Queremos ver"}" title="${on ? "Em Queremos ver (toque para tirar)" : "Salvar em Queremos ver"}">${ico("mark", 18)}</button>`;
 }
-function badgeHTML(i) {
+export function badgeHTML(i) {
   if (i.status !== "visto") return i.kind === "filme" ? wantBtn(i) : `<span class="badge wish">${ico("mark", 16)}</span>`;
   if (i.rating == null) return `<span class="badge none" title="Falta avaliar">?</span>`;
   return `<span class="badge b-${CUR.badge || "sticker"}"><span>${fmt(i.rating)}</span></span>`;
@@ -151,7 +184,7 @@ function loadThemeFonts(t) {
   document.head.appendChild(lnk);
 }
 
-function applyTheme(id, opts = {}) {
+export function applyTheme(id, opts = {}) {
   const found = THEMES.find(x => x.id === (id || S.theme)) || THEMES[0];
   CUR = found;
   loadThemeFonts(found);
@@ -159,50 +192,65 @@ function applyTheme(id, opts = {}) {
   r.dataset.theme = found.id;
   Object.keys(v).forEach(k => r.style.setProperty("--" + k, v[k]));
   r.style.colorScheme = found.dark ? "dark" : "light";
-  const tc = $("#tc"); if (tc) tc.setAttribute("content", found.v.chrome || found.v.bg);
+  const tc = $("#tc");
+  if (tc) tc.setAttribute("content", found.v.chrome || found.v.bg);
+  try {
+    localStorage.setItem("nd_theme", JSON.stringify({ id: found.id, bg: found.v.bg, chrome: found.v.chrome || found.v.bg, dark: found.dark }));
+  } catch (e) { }
   S.theme = found.id;
   if (opts.persist) { save(); flushSave(); }
-  renderShell(); render();
+  hooks.renderShell();
+  hooks.render();
 }
 
-function setTheme(id) {
+export function setTheme(id) {
   const run = () => applyTheme(id, { persist: true });
-  if (typeof fxThemeTransition === "function") fxThemeTransition(run);
+  if (typeof hooks.fxThemeTransition === "function") hooks.fxThemeTransition(run);
   else run();
   const t = THEMES.find(x => x.id === id);
   if (t) toast(`Tema “${t.name}” ativado`);
 }
 
 /* ---------- estado e armazenamento (Blob no IndexedDB + cache LRU de ObjectURL) ---------- */
-let S = { v: 1, names: ["Eu", "Ela"], items: [], lists: [], theme: "caldeirao", catalogV: 0 };
-let TMDBKEY = "";
-let CATALOG_COUNT = 161;
-let db = null, storageOk = false;
-let ui = {
-  cat: "", tmdb: "", im: "", imf: { g: "", l: "", a: "2010", b: "2026", v: "200", m: "", n: "300", s: "popularity.desc", st: "", p: "1" },
-  sec: "home", rk: { by: "exp", cu: "", n: 10 }, sg: { q: "", cu: "", oh: "now", vis: "", pr: "", sort: "rating", n: 12 },
+export let S = { v: 1, names: ["Eu", "Ela"], items: [], lists: [], theme: "caldeirao" };
+export let TMDBKEY = "";
+export let db = null;
+export let storageOk = false;
+
+export function setTmdbKey(k) {
+  TMDBKEY = k;
+  dbWrite("kv", st => st.put(TMDBKEY, "tmdbKey"));
+}
+export function replaceState(next) { S = next; }
+
+export const ui = {
+  tmdb: "",
+  sec: "home",
+  rk: { by: "exp", cu: "", n: 10 },
+  sg: { q: "", cu: "", oh: "now", vis: "", pr: "", sort: "rating", n: 12 },
   ag: { view: "lista", m: "", d: "" },
   filmes: { st: "visto", sub: "", q: "", sort: "recent", n: 60, g: "", dir: "", cast: "" },
   rest: { st: "visto", q: "", sort: "recent", n: 60, bairro: "", cuis: "", sec: "lista" },
   map: { st: "all", near: false, radius: 5, user: null },
   shows: { st: "visto", q: "", sort: "recent", n: 60, t: "", y: "", art: "" },
-  imp: "", pst: "", osm: "", osmImg: "", osf: { rest: "1", cafe: "1", fast: "1", bar: "1", sorv: "1", praca: "1" }
+  imp: "",
+  osmImg: ""
 };
 
-const IMG_KEYS = new Set();
-const ATT_KEYS = new Set();
+export const IMG_KEYS = new Set();
+export const ATT_KEYS = new Set();
 const MEDIA_LRU = new Map();
 const MEDIA_MAX = 80;
 const MEDIA_INFLIGHT = new Map();
 
-function mediaCacheGet(k) {
+export function mediaCacheGet(k) {
   if (!MEDIA_LRU.has(k)) return "";
   const url = MEDIA_LRU.get(k);
   MEDIA_LRU.delete(k);
   MEDIA_LRU.set(k, url);
   return url;
 }
-function mediaCacheSet(k, blob) {
+export function mediaCacheSet(k, blob) {
   if (MEDIA_LRU.has(k)) {
     const old = MEDIA_LRU.get(k);
     if (old && old.startsWith("blob:")) try { URL.revokeObjectURL(old); } catch (e) { }
@@ -218,20 +266,20 @@ function mediaCacheSet(k, blob) {
   }
   return url;
 }
-function mediaCacheDel(k) {
+export function mediaCacheDel(k) {
   if (!MEDIA_LRU.has(k)) return;
   const u = MEDIA_LRU.get(k);
   MEDIA_LRU.delete(k);
   if (u && u.startsWith("blob:")) try { URL.revokeObjectURL(u); } catch (e) { }
 }
-function mediaCacheClear() {
+export function mediaCacheClear() {
   for (const u of MEDIA_LRU.values()) if (u && u.startsWith("blob:")) try { URL.revokeObjectURL(u); } catch (e) { }
   MEDIA_LRU.clear();
 }
 
-function readFileDataURL(f) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); }); }
-const blobToDataUrl = blob => typeof blob === "string" ? Promise.resolve(blob) : readFileDataURL(blob);
-function dataUrlToBlob(dataUrl) {
+export function readFileDataURL(f) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); }); }
+export const blobToDataUrl = blob => typeof blob === "string" ? Promise.resolve(blob) : readFileDataURL(blob);
+export function dataUrlToBlob(dataUrl) {
   if (dataUrl instanceof Blob) return dataUrl;
   const parts = String(dataUrl || "").split(","), meta = parts[0] || "", b64 = parts[1] || "";
   const mime = (meta.match(/:([^;]+);/) || [])[1] || "application/octet-stream";
@@ -241,7 +289,7 @@ function dataUrlToBlob(dataUrl) {
 }
 
 let _webpOk = null;
-function canvasToBlob(canvas, q = 0.76) {
+export function canvasToBlob(canvas, q = 0.76) {
   return new Promise(res => {
     const fallback = () => canvas.toBlob(b => res(b || dataUrlToBlob(canvas.toDataURL("image/jpeg", q))), "image/jpeg", q);
     if (_webpOk === false) return fallback();
@@ -252,7 +300,7 @@ function canvasToBlob(canvas, q = 0.76) {
   });
 }
 
-async function resizeImage(file, max = 700, q = 0.76) {
+export async function resizeImage(file, max = 700, q = 0.76) {
   const url = file instanceof Blob ? URL.createObjectURL(file) : String(file);
   try {
     const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; });
@@ -267,8 +315,8 @@ async function resizeImage(file, max = 700, q = 0.76) {
   }
 }
 
-const req2p = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-function openDB() {
+export const req2p = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+export function openDB() {
   return new Promise(res => {
     try {
       const r = indexedDB.open("nos-dois", 1);
@@ -278,7 +326,7 @@ function openDB() {
     } catch (e) { res(false); }
   });
 }
-async function dbWrite(store, fn) {
+export async function dbWrite(store, fn) {
   if (!db) return;
   try {
     const t = db.transaction(store, "readwrite");
@@ -286,25 +334,25 @@ async function dbWrite(store, fn) {
     await new Promise((res, rej) => { t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); });
   } catch (e) { storageOk = false; }
 }
-async function dbGet(store, key) {
+export async function dbGet(store, key) {
   if (!db) return undefined;
   try { return await req2p(db.transaction(store).objectStore(store).get(key)); } catch (e) { return undefined; }
 }
 
-const hasImg = id => IMG_KEYS.has(id);
-const hasAtt = id => ATT_KEYS.has(id);
+export const hasImg = id => IMG_KEYS.has(id);
+export const hasAtt = id => ATT_KEYS.has(id);
 
-async function getImgBlob(id) {
+export async function getImgBlob(id) {
   const v = await dbGet("img", id);
   if (!v) return null;
   return v instanceof Blob ? v : dataUrlToBlob(v);
 }
-async function getImgDataUrl(id) {
+export async function getImgDataUrl(id) {
   const v = await dbGet("img", id);
   if (!v) return null;
   return typeof v === "string" ? v : blobToDataUrl(v);
 }
-async function getImgUrlAsync(id) {
+export async function getImgUrlAsync(id) {
   const hit = mediaCacheGet(id);
   if (hit) return hit;
   if (!IMG_KEYS.has(id)) return "";
@@ -317,7 +365,7 @@ async function getImgUrlAsync(id) {
   MEDIA_INFLIGHT.set(id, p);
   return p;
 }
-function getImgUrl(id) {
+export function getImgUrl(id) {
   if (!IMG_KEYS.has(id)) return "";
   const hit = mediaCacheGet(id);
   if (hit) return hit;
@@ -327,114 +375,89 @@ function getImgUrl(id) {
   });
   return "";
 }
-function imgTag(id, cls = "poster", alt = "") {
+export function imgTag(id, cls = "poster", alt = "") {
   const url = getImgUrl(id);
   const srcAttr = url ? `src="${url}"` : `data-img-id="${esc(id)}" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"`;
   return `<img class="${cls}" ${srcAttr} alt="${esc(alt)}" loading="lazy" decoding="async">`;
 }
 
-function setImg(id, d, skipSync) {
+export function setImg(id, d, skipSync) {
   const blob = d instanceof Blob ? d : dataUrlToBlob(d);
   IMG_KEYS.add(id);
   mediaCacheSet(id, blob);
   dbWrite("img", s => s.put(blob, id));
-  if (!skipSync) { markImgDirty(id); syncSoon(); }
+  if (!skipSync) { hooks.markImgDirty(id); hooks.syncSoon(); }
 }
-function delImg(id, skipSync) {
+export function delImg(id, skipSync) {
   IMG_KEYS.delete(id);
   mediaCacheDel(id);
   dbWrite("img", s => s.delete(id));
-  if (!skipSync) { markImgDirty(id); syncSoon(); }
+  if (!skipSync) { hooks.markImgDirty(id); hooks.syncSoon(); }
 }
 
-async function getAttBlob(id) {
+export async function getAttBlob(id) {
   const v = await dbGet("img", "a:" + id);
   if (!v) return null;
   return v instanceof Blob ? v : dataUrlToBlob(v);
 }
-async function getAttDataUrl(id) {
+export async function getAttDataUrl(id) {
   const v = await dbGet("img", "a:" + id);
   if (!v) return null;
   return typeof v === "string" ? v : blobToDataUrl(v);
 }
-function attSave(id, d) {
+export function attSave(id, d) {
   const blob = d instanceof Blob ? d : dataUrlToBlob(d);
   ATT_KEYS.add(id);
   mediaCacheDel("a:" + id);
   dbWrite("img", st => st.put(blob, "a:" + id));
 }
-function delAttLocal(id) {
+export function delAttLocal(id) {
   ATT_KEYS.delete(id);
   mediaCacheDel("a:" + id);
   dbWrite("img", st => st.delete("a:" + id));
 }
 
-function markDirty(id) {
-  if (typeof SY === "undefined" || !SY) return;
-  if (Array.isArray(id)) id.forEach(x => { if (x) SY.dirty.add(x); });
-  else if (id) SY.dirty.add(id);
-}
-function markImgDirty(id) {
-  if (typeof SY === "undefined" || !SY) return;
-  if (id) SY.dirtyImgs.add(id);
-}
-
 let saveTimer = null, savePending = false;
-function flushSave() {
+export function flushSave() {
   if (!savePending) return;
-  clearTimeout(saveTimer); savePending = false;
+  clearTimeout(saveTimer);
+  savePending = false;
   dbWrite("kv", s => s.put(JSON.parse(JSON.stringify(S)), "state"));
 }
-function save(dirtyId) {
-  if (typeof invalidatePlaces === "function") invalidatePlaces();
-  if (dirtyId) markDirty(dirtyId);
+export function save(dirtyId) {
+  hooks.invalidatePlaces();
+  if (dirtyId) hooks.markDirty(dirtyId);
   savePending = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 250);
-  syncSoon();
+  hooks.syncSoon();
 }
 
-async function loadAll() {
+export async function loadAll() {
   if (!(await openDB())) return;
   try {
     const st = await req2p(db.transaction("kv").objectStore("kv").get("state"));
-    if (st && Array.isArray(st.items)) S = { v: 1, names: st.names || ["Eu", "Ela"], items: st.items, lists: Array.isArray(st.lists) ? st.lists : [], theme: THEMES.some(t => t.id === st.theme) ? st.theme : "caldeirao", catalogV: st.catalogV || 0, lastImp: st.lastImp || "", lastOsm: st.lastOsm || "" };
+    if (st && Array.isArray(st.items)) {
+      S = {
+        v: 1,
+        names: st.names || ["Eu", "Ela"],
+        items: st.items,
+        lists: Array.isArray(st.lists) ? st.lists : [],
+        theme: THEMES.some(t => t.id === st.theme) ? st.theme : "caldeirao"
+      };
+    }
     S.items.forEach(coupleSync);
     S.items.forEach(i => { if (i.kind === "filme" && i.status === "quero" && i.want === undefined) i.want = !((i.src === "catalogo" || i.imp) && !i.edited && !i.date); });
     TMDBKEY = (await req2p(db.transaction("kv").objectStore("kv").get("tmdbKey"))) || "";
-    /* Carrega somente as chaves das imagens e anexos (zero Base64 em RAM no boot) */
     const keys = await req2p(db.transaction("img").objectStore("img").getAllKeys());
-    IMG_KEYS.clear(); ATT_KEYS.clear();
+    IMG_KEYS.clear();
+    ATT_KEYS.clear();
     keys.forEach(k => { if (typeof k === "string" && k.startsWith("a:")) ATT_KEYS.add(k.slice(2)); else IMG_KEYS.add(k); });
   } catch (e) { storageOk = false; }
-  attGC();
+  hooks.attGC();
 }
 
-/* ---------- catálogo desacoplado (carregado sob demanda de catalog.json) ---------- */
-let _catCache = null;
-async function fetchCatalog() {
-  if (_catCache) return _catCache;
-  const r = await fetch("catalog.json");
-  if (!r.ok) throw new Error("Não consegui carregar catalog.json (" + r.status + ")");
-  _catCache = await r.json();
-  CATALOG_COUNT = _catCache.length;
-  return _catCache;
-}
-async function loadCatalog() {
-  const list = await fetchCatalog();
-  const idx = new Map();
-  S.items.filter(i => i.kind === "filme").forEach(i => { idx.set(keyOf(i.title, i.year), i); if (i.orig) idx.set(keyOf(i.orig, i.year), i); });
-  let created = 0, enriched = 0;
-  list.forEach(([dec, rank, orig, year, pt, dir, gen]) => {
-    const y = String(year); let it = idx.get(keyOf(orig, y)) || (pt && idx.get(keyOf(pt, y)));
-    if (!it) { it = newItem("filme", { title: pt || orig, orig, year: y, status: "quero", src: "catalogo", director: dir, genre: gen, lbRank: rank, lbDecade: dec }); S.items.push(it); idx.set(keyOf(orig, y), it); created++; }
-    else { let ch = false; if (!it.director && dir) { it.director = dir; ch = true; } if (!it.genre && gen) { it.genre = gen; ch = true; } if (!it.orig) { it.orig = orig; ch = true; } if (!it.lbRank) { it.lbRank = rank; it.lbDecade = dec; ch = true; } if (ch) { markDirty(it.id); enriched++; } }
-  });
-  S.catalogV = 1; save();
-  return { created, enriched, total: list.length };
-}
-
-function newItem(kind, p = {}) {
+export function newItem(kind, p = {}) {
   return Object.assign({
     id: uid(), kind, title: "", year: "", status: "visto", date: "", where: "",
     rating: null, ra: null, rb: null, lbRating: null, lbUri: "", notes: "", tags: [],
@@ -445,17 +468,17 @@ function newItem(kind, p = {}) {
 /* ---------- UI helpers & acessibilidade ---------- */
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const prevFocus = new WeakMap();
-function saveFocus(ov) {
+export function saveFocus(ov) {
   if (!ov) return;
   const a = document.activeElement;
   if (a && a !== document.body && !ov.contains(a)) prevFocus.set(ov, a);
 }
-function restoreFocus(ov) {
+export function restoreFocus(ov) {
   const f = prevFocus.get(ov);
   prevFocus.delete(ov);
   if (f && f.isConnected && typeof f.focus === "function") f.focus();
 }
-function trapTab(e, ov) {
+export function trapTab(e, ov) {
   if (e.key !== "Tab" || !ov || ov.hidden) return;
   const els = [...ov.querySelectorAll(FOCUSABLE)].filter(el => el.offsetParent !== null || el === document.activeElement);
   if (!els.length) { e.preventDefault(); return; }
@@ -466,9 +489,16 @@ function trapTab(e, ov) {
     e.preventDefault(); first.focus();
   }
 }
+
 let toastT;
-function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
-function askConfirm(msg, ok = "Confirmar") {
+export function toast(m) {
+  const t = $("#toast");
+  t.textContent = m;
+  t.classList.add("on");
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove("on"), 2600);
+}
+export function askConfirm(msg, ok = "Confirmar") {
   return new Promise(res => {
     const d = $("#dlg");
     saveFocus(d);

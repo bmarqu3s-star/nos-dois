@@ -18,7 +18,12 @@ firebase.config.local.json
 
 # Artefatos gerados por npm run build (podem embutir FB_CFG)
 public/index.html
+public/app.*.js
+public/app.*.css
 public/catalog.json
 public/sw.js
 public/version.json
 public/vendor/
+
+# Pranchas exploratórias de design (mantidas apenas localmente)
+design/

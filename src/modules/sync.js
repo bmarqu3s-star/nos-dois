@@ -1,15 +1,31 @@
+import { esc, sigOf, imgSig, syncable, mergeSyncItem } from "../lib/pure.js";
+import { $, S, ui, db, IMG_KEYS, req2p, dbWrite, hasImg, hasAtt, getImgBlob, getImgDataUrl, getAttDataUrl, setImg, delImg, save, toast, hooks } from "./state.js";
+
 /* ---------- sincronização do casal (Firebase: login Google + Firestore, plano Spark) ---------- */
-const FB_CFG = /* FIREBASE_CONFIG */ null;
-const fbConfigured = () => !!(FB_CFG && typeof FB_CFG === "object" && FB_CFG.apiKey && FB_CFG.projectId && !/^(SUA_|seu-)/i.test(FB_CFG.apiKey) && !/^(SUA_|seu-)/i.test(FB_CFG.projectId));
+const FB_CFG = __FIREBASE_CONFIG__;
+export const ACH = 700000;
+export const AMAX = 8500000;
+
+export const fbConfigured = () => !!(FB_CFG && typeof FB_CFG === "object" && FB_CFG.apiKey && FB_CFG.projectId && !/^(SUA_|seu-)/i.test(FB_CFG.apiKey) && !/^(SUA_|seu-)/i.test(FB_CFG.projectId));
 const FB_V = "10.14.1";
-const SY = {
+
+export const SY = {
   F: null, app: null, auth: null, fs: null, user: null, uid: "", cid: null, couple: null,
   err: "", msg: "", busy: false, loading: null, unsub: [],
   sig: {}, isig: {}, aup: {}, namesSig: "", listsSig: "",
   dirty: new Set(), dirtyImgs: new Set(), pendingDeletes: new Set(), fullScan: false,
-  lastPullItems: 0, lastPullImgs: 0, last: 0, code: "", invite: null, pendingInvite: ""
+  lastPullItems: 0, lastPullImgs: 0, last: 0, code: "", invite: null, pendingInvite: "", rt: null
 };
-const syPersist = () => dbWrite("kv", s => s.put({
+
+export function markDirty(id) {
+  if (Array.isArray(id)) id.forEach(x => { if (x) SY.dirty.add(x); });
+  else if (id) SY.dirty.add(id);
+}
+export function markImgDirty(id) {
+  if (id) SY.dirtyImgs.add(id);
+}
+
+export const syPersist = () => dbWrite("kv", s => s.put({
   cid: SY.cid, uid: SY.uid, sig: SY.sig, isig: SY.isig, aup: SY.aup,
   dirty: [...SY.dirty], dirtyImgs: [...SY.dirtyImgs], pendingDeletes: [...SY.pendingDeletes], fullScan: SY.fullScan,
   lastPullItems: SY.lastPullItems, lastPullImgs: SY.lastPullImgs, namesSig: SY.namesSig, listsSig: SY.listsSig
@@ -59,7 +75,7 @@ function syPendingCount() {
   }
   return n;
 }
-function updateSyncBadge() {
+export function updateSyncBadge() {
   const badges = [$("#syncBadge"), $("#syncBadgeDesk")].filter(Boolean);
   if (!badges.length) return;
   const pending = SY.dirty.size > 0 || SY.dirtyImgs.size > 0 || SY.pendingDeletes.size > 0 || SY.fullScan;
@@ -75,9 +91,13 @@ function updateSyncBadge() {
 }
 addEventListener("online", () => { if (SY.cid) syncSoon(500); updateSyncBadge(); });
 addEventListener("offline", () => updateSyncBadge());
-function syUi() { const e = $("#syncCard"); if (e) e.outerHTML = syncCard(); updateSyncBadge(); }
-function syRender() { clearTimeout(SY.rt); SY.rt = setTimeout(() => { renderShell(); if (!ED) render(); else syUi(); }, 300); }
-function syLoad() {
+
+export function syUi() { const e = $("#syncCard"); if (e) e.outerHTML = syncCard(); updateSyncBadge(); }
+function syRender() {
+  clearTimeout(SY.rt);
+  SY.rt = setTimeout(() => { hooks.renderShell(); if (!hooks.getED()) hooks.render(); else syUi(); }, 300);
+}
+export function syLoad() {
   if (!fbConfigured()) {
     SY.err = "Sincronização na nuvem não configurada neste build.";
     syUi();
@@ -86,11 +106,16 @@ function syLoad() {
   if (SY.loading) return SY.loading;
   SY.loading = (async () => {
     const base = `https://www.gstatic.com/firebasejs/${FB_V}/`;
-    const [A, Au, Fs] = await Promise.all([import(base + "firebase-app.js"), import(base + "firebase-auth.js"), import(base + "firebase-firestore.js")]);
+    const [A, Au, Fs] = await Promise.all([
+      import(/* @vite-ignore */ base + "firebase-app.js"),
+      import(/* @vite-ignore */ base + "firebase-auth.js"),
+      import(/* @vite-ignore */ base + "firebase-firestore.js")
+    ]);
     SY.F = { ...A, ...Au, ...Fs };
     SY.app = A.initializeApp(FB_CFG);
     SY.auth = Au.getAuth(SY.app);
-    try { SY.fs = Fs.initializeFirestore(SY.app, { localCache: Fs.persistentLocalCache({ tabManager: Fs.persistentMultipleTabManager() }) }); } catch (e) { SY.fs = Fs.getFirestore(SY.app); }
+    try { SY.fs = Fs.initializeFirestore(SY.app, { localCache: Fs.persistentLocalCache({ tabManager: Fs.persistentMultipleTabManager() }) }); }
+    catch (e) { SY.fs = Fs.getFirestore(SY.app); }
     Au.onAuthStateChanged(SY.auth, syAuth);
     syUi();
   })().catch(() => { SY.loading = null; SY.err = "Não consegui carregar o Firebase (sem internet ou bloqueado)."; syUi(); });
@@ -109,7 +134,7 @@ async function syAuth(user) {
     if (SY.pendingInvite && !cid) { await syJoin(SY.pendingInvite); return; }
     if (SY.pendingInvite && cid) { syClearInvite(); SY.msg = "Esta conta já faz parte de um casal; o convite foi ignorado."; }
     if (cid) await syStart(cid); else { SY.cid = null; syPersist(); }
-  } catch (e) { SY.err = syErr(e); if (SY.pendingInvite) { syClearInvite(); } }
+  } catch (e) { SY.err = syErr(e); if (SY.pendingInvite) syClearInvite(); }
   syUi();
 }
 async function syStart(cid) {
@@ -149,7 +174,7 @@ async function syPullItems(snap) {
   }
   if (maxU > SY.lastPullItems) SY.lastPullItems = maxU;
   syPersist(); SY.last = Date.now();
-  if (ch) { save(); attGC(); attFetchMissing(); syRender(); } else syUi();
+  if (ch) { save(); hooks.attGC(); hooks.attFetchMissing(); syRender(); } else syUi();
 }
 async function syPullImgs(snap) {
   let ch = false, maxU = SY.lastPullImgs;
@@ -162,7 +187,7 @@ async function syPullImgs(snap) {
     if (!d.d) continue;
     if (hasImg(id) && SY.dirtyImgs.has(id)) {
       const cur = await getImgDataUrl(id);
-      if (cur && SY.isig[id] !== imgSig(cur)) continue; /* foto local ainda não enviada */
+      if (cur && SY.isig[id] !== imgSig(cur)) continue;
     }
     SY.isig[id] = imgSig(d.d);
     SY.dirtyImgs.delete(id);
@@ -185,8 +210,10 @@ function syListsIn() {
   if (rs === ls) { SY.listsSig = ls; return; }
   if (ls === SY.listsSig || !(S.lists || []).length) { S.lists = c.lists; SY.listsSig = rs; save(); syRender(); } else syncSoon(1500);
 }
+
 let syTimer = null;
-function syncSoon(ms = 2500) { updateSyncBadge(); if (!SY.cid || !SY.user || !SY.F) return; clearTimeout(syTimer); syTimer = setTimeout(syPush, ms); }
+export function syncSoon(ms = 2500) { updateSyncBadge(); if (!SY.cid || !SY.user || !SY.F) return; clearTimeout(syTimer); syTimer = setTimeout(syPush, ms); }
+
 async function syPush() {
   if (!SY.cid || !SY.user || !SY.F || SY.busy || !navigator.onLine) return;
   SY.busy = true; SY.err = ""; updateSyncBadge();
@@ -208,7 +235,6 @@ async function syPush() {
     }
     for (const id of Object.keys(SY.aup)) if (!refd.has(id)) { const b = writeBatch(fs); for (let n = 0; n < SY.aup[id]; n++) b.delete(doc(fs, "couples", cid, "files", id + "_" + n)); b.commit().catch(() => { }); delete SY.aup[id]; }
 
-    /* Sync incremental: só recalcula sigOf nos dirtyIds (ou varre tudo se fullScan estiver ativo) */
     const itemPool = SY.fullScan ? S.items : [...SY.dirty].map(id => byId.get(id)).filter(Boolean);
     for (const it of itemPool) {
       if (!syncable(it)) { SY.dirty.delete(it.id); continue; }
@@ -263,7 +289,7 @@ async function syPush() {
   } catch (e) { SY.err = syErr(e); }
   SY.busy = false; syUi();
 }
-function syncDelete(id) {
+export function syncDelete(id) {
   SY.dirty.delete(id); SY.dirtyImgs.delete(id);
   if (!SY.cid || SY.sig[id] === undefined) return;
   SY.pendingDeletes.add(id);
@@ -276,13 +302,13 @@ function syncDelete(id) {
     delete SY.sig[id]; delete SY.isig[id]; SY.pendingDeletes.delete(id); syPersist(); updateSyncBadge();
   }).catch(() => { updateSyncBadge(); });
 }
-function syReset() { SY.sig = {}; SY.isig = {}; SY.aup = {}; SY.dirty.clear(); SY.dirtyImgs.clear(); SY.pendingDeletes.clear(); SY.fullScan = true; SY.lastPullItems = 0; SY.lastPullImgs = 0; SY.namesSig = ""; SY.listsSig = ""; syPersist(); }
-async function syIn() {
+export function syReset() { SY.sig = {}; SY.isig = {}; SY.aup = {}; SY.dirty.clear(); SY.dirtyImgs.clear(); SY.pendingDeletes.clear(); SY.fullScan = true; SY.lastPullItems = 0; SY.lastPullImgs = 0; SY.namesSig = ""; SY.listsSig = ""; syPersist(); }
+export async function syIn() {
   try { await syLoad(); const { GoogleAuthProvider, signInWithPopup } = SY.F; await signInWithPopup(SY.auth, new GoogleAuthProvider()); }
   catch (e) { if (!/popup-closed|cancelled-popup/.test((e && e.code) || "")) { SY.err = syErr(e); syUi(); } }
 }
-async function syOut() { try { await SY.F.signOut(SY.auth); } catch (e) { } SY.msg = "Você saiu. Os dados continuam neste aparelho."; syUi(); }
-async function syCreate() {
+export async function syOut() { try { await SY.F.signOut(SY.auth); } catch (e) { } SY.msg = "Você saiu. Os dados continuam neste aparelho."; syUi(); }
+export async function syCreate() {
   try {
     SY.err = ""; const { doc, collection, setDoc, serverTimestamp } = SY.F, fs = SY.fs, u = SY.user, ref = doc(collection(fs, "couples"));
     await setDoc(ref, { members: [u.uid], names: S.names, createdAt: serverTimestamp(), v: 1 });
@@ -293,7 +319,7 @@ async function syCreate() {
   } catch (e) { SY.err = syErr(e); }
   syUi();
 }
-async function syJoin(code) {
+export async function syJoin(code) {
   code = (code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
   try {
     SY.err = ""; if (!code) throw new Error("Digite o código do convite.");
@@ -311,7 +337,7 @@ async function syJoin(code) {
   } catch (e) { SY.err = syErr(e); syClearInvite(); }
   syUi();
 }
-async function syInvite() {
+export async function syInvite() {
   try {
     SY.err = ""; const { doc, setDoc } = SY.F, al = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", code = [...crypto.getRandomValues(new Uint8Array(8))].map(x => al[x % al.length]).join("");
     await setDoc(doc(SY.fs, "invites", code), { cid: SY.cid, by: SY.user.uid, exp: Date.now() + 7 * 864e5 });
@@ -320,18 +346,18 @@ async function syInvite() {
   } catch (e) { SY.err = syErr(e); syUi(); }
 }
 function syClearInvite() { SY.pendingInvite = ""; try { localStorage.removeItem("nd_invite"); } catch (e) { } }
-async function syBoot() {
+export async function syBoot() {
   const m = /[?&]convite=([A-Za-z0-9]+)/.exec(location.search);
   if (m) { try { localStorage.setItem("nd_invite", m[1].toUpperCase()); } catch (e) { } try { history.replaceState(null, "", location.pathname); } catch (e) { } }
   try { SY.pendingInvite = localStorage.getItem("nd_invite") || ""; } catch (e) { }
   await syLoadState();
-  if (SY.pendingInvite) { go("ajustes", "syncCard"); toast("Convite recebido: entre com o Google para entrar no espaço do casal"); }
+  if (SY.pendingInvite) { hooks.go("ajustes", "syncCard"); toast("Convite recebido: entre com o Google para entrar no espaço do casal"); }
   if (fbConfigured() && (SY.cid || SY.pendingInvite)) syLoad();
 }
-function syncCard() {
+export function syncCard() {
   const u = SY.user, c = SY.couple, btn = (a, t, cls = "") => `<button class="btn ${cls}" data-act="${a}">${t}</button>`;
   let b = "";
-  if (!fbConfigured()) b = `<p class="muted" style="font-size:14px">Sincronização na nuvem desativada neste build (modo 100% local). Para ativar, crie <code>firebase.config.local.json</code> a partir de <code>firebase.config.example.json</code> e rode <code>npm run build</code>.</p>`;
+  if (!fbConfigured()) b = `<p class="muted" style="font-size:14px">Sincronização na nuvem desativada neste build (modo 100% local). Para ativar, siga <code>docs/SETUP-FIREBASE.md</code> e rode <code>npm run build</code>.</p>`;
   else if (!SY.F) b = SY.err ? `<p class="muted">${esc(SY.err)}</p><div class="btns">${btn("syretry", "Tentar de novo", "primary")}</div>` : `<p class="muted">Preparando…</p>`;
   else if (!u) b = `<p class="muted" style="font-size:14px">Cada um entra com a sua conta Google e os dois passam a ver o mesmo diário, nos dois celulares. Continua funcionando sem internet e sincroniza quando voltar.${SY.pendingInvite ? " <b>Você recebeu um convite:</b> entre para aceitar." : ""}</p><div class="btns">${btn("syin", "Entrar com Google", "primary")}</div>`;
   else if (!SY.cid) b = `<p class="muted" style="font-size:14px">Conectado como <b>${esc(u.email || "")}</b>. Falta criar o espaço do casal ou entrar com um convite.</p><div class="btns">${btn("sycreate", "Criar nosso espaço", "primary")}</div><div class="fld" style="margin-top:14px"><label class="f" for="sycode">Recebeu um convite? Cole o código</label><div class="row2" style="gap:8px"><input type="text" id="sycode" data-sycode="1" autocapitalize="characters" placeholder="K7M2QX9P" value="${esc(SY.code)}">${btn("syjoin", "Entrar com convite")}</div></div>`;
@@ -343,5 +369,5 @@ function syncCard() {
     <div class="btns">${n < 2 ? btn("syinvite", "Convidar", "primary") : ""}${btn("synow", "Sincronizar agora")}${btn("syout", "Sair")}</div>
     ${SY.invite ? `<div class="out" style="margin-top:10px"><b>Link do convite</b> (vale 7 dias, uma pessoa só):<br><span style="overflow-wrap:anywhere">${esc(SY.invite.url)}</span><br>Código: <b>${esc(SY.invite.code)}</b><div class="btns" style="margin-top:8px">${btn("sycopy", "Copiar link")}</div></div>` : ""}`;
   }
-  return `<div class="card2" id="syncCard"><h3>Sincronizar entre os dois</h3>${SY.msg ? `<p style="font-size:14px">${esc(SY.msg)}</p>` : ""}${SY.err && SY.F ? `<p class="warn" style="margin:8px 0">${esc(SY.err)}</p>` : ""}${b}<p class="attr">Fotos grandes demais e itens importados em lote que ninguém mexeu não sobem (dá para importar de novo em cada aparelho).</p></div>`;
+  return `<div class="card2" id="syncCard"><h3>Sincronizar entre os dois</h3>${SY.msg ? `<p style="font-size:14px">${esc(SY.msg)}</p>` : ""}${SY.err && SY.F ? `<p class="warn" style="margin:8px 0">${esc(SY.err)}</p>` : ""}${b}<p class="attr">Fotos maiores que 900 KB não sobem para a nuvem.</p></div>`;
 }

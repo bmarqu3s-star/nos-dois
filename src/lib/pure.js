@@ -203,7 +203,7 @@ export function fillMissing(r, dup) {
   return coupleSync(r);
 }
 
-export const GENRES = ["Ação", "Animação", "Aventura", "Comédia", "Crime", "Drama", "Família", "Fantasia", "Faroeste", "Ficção científica", "Guerra", "História", "Mistério", "Música", "Romance", "Suspense", "Terror"];
+export const GENRES = ["Ação", "Animação", "Aventura", "Comédia", "Crime", "Documentário", "Drama", "Família", "Fantasia", "Faroeste", "Ficção científica", "Guerra", "História", "Mistério", "Música", "Romance", "Suspense", "Terror"];
 
 export function classifyLB(name, rows, add) {
   const n = String(name || "").toLowerCase(), h = (rows && rows[0]) || {};

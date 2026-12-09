@@ -1,3 +1,26 @@
+import { esc, norm, hash, fmt, pad, isoDate, todayStr, toDate, fmtDate, firstDir, avg, isWant, KUI, isSeries, itemKindLabel, kc, kcs, kIcon, ETYPES, cuisineTheme, costN, brl, dayDiff, fmtRange, ticketTxt, priceN, ohState, itemDates } from "../lib/pure.js";
+import { $, S, TMDBKEY, storageOk, ui, ico, THEMES, getTheme, symbol, brandHTML, badgeHTML, hasImg, imgTag, hooks } from "./state.js";
+import { SY, syLoad, syncCard, updateSyncBadge } from "./sync.js";
+import { WANT, plKey, invalidatePlaces, places, plCounts, ohPill, wantRe, cuisineOpts, osmCard } from "./osm.js";
+import { unmountRestMap, restMapHTML, mountRestMap } from "./features.js";
+import { attMeta } from "./editor.js";
+
+/* ---------- cache de busca normalizada por item ---------- */
+const _searchCache = new WeakMap();
+function searchText(i) {
+  let s = _searchCache.get(i);
+  if (s !== undefined) return s;
+  s = norm([
+    i.title, i.orig, i.year, i.director, i.genre, i.progress || "", isSeries(i) ? "serie" : "",
+    i.tm ? (i.tm.cast || []).map(c => c.n).join(" ") + " " + (i.tm.keywords || []).join(" ") : "",
+    i.where, i.cuisine, i.notes, i.dishes, i.artists, i.city, i.etype, i.hl,
+    i.osm ? i.osm.ad + " " + (i.osm.fl || []).join(" ") + " " + i.osm.br : "",
+    (i.tags || []).join(" ")
+  ].join(" "));
+  _searchCache.set(i, s);
+  return s;
+}
+
 /* ---------- componentes & telas ---------- */
 function eventDayPanel() {
   const today = todayStr(), lim = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return isoDate(d); })();
@@ -9,14 +32,14 @@ function eventDayPanel() {
   }).join("");
 }
 
-function phHTML(i, cls = "poster") {
+export function phHTML(i, cls = "poster") {
   if (i.kind === "rest") {
     const ct = cuisineTheme(i.cuisine);
     const shortC = (i.cuisine || i.where || "").split(",")[0].trim().slice(0, 16);
     if (cls === "thumb") return `<div class="${cls} ph" style="background:linear-gradient(145deg,${ct.g[0]},${ct.g[1]})"><span style="font-size:20px;line-height:1">${ct.emoji}</span></div>`;
     return `<div class="${cls} ph ph-col" style="background:linear-gradient(145deg,${ct.g[0]},${ct.g[1]})">${ico("fork", 110)}<span class="ph-emoji">${ct.emoji}</span>${shortC ? `<span class="ph-sub">${esc(shortC)}</span>` : ""}</div>`;
   }
-  const g = CUR.gr[hash(i.title + i.kind) % CUR.gr.length];
+  const cur = getTheme(), g = cur.gr[hash(i.title + i.kind) % cur.gr.length];
   const ini = (i.title || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
   return `<div class="${cls} ph" style="background:linear-gradient(145deg,${g[0]},${g[1]})">${ico(kIcon(i.kind), 120)}${esc(ini)}</div>`;
 }
@@ -43,7 +66,6 @@ function sortItems(list, mode, st) {
     title: t,
     year: (a, b) => ((+b.year || 0) - (+a.year || 0)) || t(a, b),
     lb: (a, b) => ((b.lbRating ?? -1) - (a.lbRating ?? -1)) || t(a, b),
-    rank: (a, b) => ((a.lbRank || 9999) - (b.lbRank || 9999)) || t(a, b),
     dir: (a, b) => (a.director || "~").localeCompare(b.director || "~", "pt-BR") || t(a, b),
     cost: (a, b) => (costN(b) - costN(a)) || t(a, b)
   }[mode] || t;
@@ -52,40 +74,42 @@ function sortItems(list, mode, st) {
 
 /* ---------- navegação ---------- */
 const NAV = [["home", "Início", "Início", "home"], ["filmes", "Filmes", "Filmes", "film"], ["rest", "Mesa", "Restaurantes", "fork"], ["eventos", "Eventos", "Eventos", "music"], ["agenda", "Agenda", "Agenda", "cal"], ["ajustes", "Ajustes", "Ajustes", "sliders"]];
-function renderShell() {
+export function renderShell() {
+  const cur = getTheme();
   $("#nav").innerHTML = NAV.map(n => `<button data-act="nav" data-sec="${n[0]}" ${ui.sec === n[0] ? 'aria-current="page"' : ""}>${ico(n[3], 22)}<span>${n[1]}</span></button>`).join("");
-  $("#topBrand").innerHTML = brandHTML(CUR, 24);
-  $("#side").innerHTML = `<div class="brand">${brandHTML(CUR, 30)}</div><div class="tagl">cinema, mesa &amp; eventos de ${esc(S.names[0])} e ${esc(S.names[1])}</div>` +
+  $("#topBrand").innerHTML = brandHTML(cur, 24);
+  $("#side").innerHTML = `<div class="brand">${brandHTML(cur, 30)}</div><div class="tagl">cinema, mesa &amp; eventos de ${esc(S.names[0])} e ${esc(S.names[1])}</div>` +
     NAV.filter(n => n[0] !== "ajustes").map(n => `<button class="nv" data-act="nav" data-sec="${n[0]}" ${ui.sec === n[0] ? 'aria-current="page"' : ""}>${ico(n[3], 20)}${n[2]}</button>`).join("") +
     `<div class="spacer"></div><span id="syncBadgeDesk" class="sync-pill" style="margin:0 10px 8px;align-self:flex-start" hidden></span><button class="nv" data-act="nav" data-sec="ajustes" ${ui.sec === "ajustes" ? 'aria-current="page"' : ""}>${ico("sliders", 20)}Ajustes</button>`;
-  if (typeof updateSyncBadge === "function") updateSyncBadge();
+  updateSyncBadge();
   $("#topSec").textContent = NAV.find(n => n[0] === ui.sec)[2];
   const fab = $("#fab"); fab.innerHTML = ico("plus", 26); fab.hidden = !["filmes", "rest", "eventos", "agenda"].includes(ui.sec);
 }
-function go(sec, to) {
+export function go(sec, to) {
   ui.sec = sec;
   document.body.dataset.sec = sec;
+  if (sec === "ajustes" && !SY.F && !SY.loading) syLoad();
   renderShell(); render();
   if (to) { const el = document.getElementById(to); if (el) { el.scrollIntoView(); return; } }
   window.scrollTo(0, 0); { const mv = $("#view"); if (mv) mv.scrollTop = 0; }
 }
-function render() {
+export function render() {
   invalidatePlaces();
   const isMap = ui.sec === "rest" && ui.rest.sec === "mapa";
   if (!isMap) unmountRestMap();
   const v = $("#view");
   v.innerHTML = `<div class="wrap">${{ home: viewHome, filmes: () => viewCollection("filme"), rest: () => viewCollection("rest"), eventos: () => viewCollection("show"), agenda: viewAgenda, ajustes: viewAjustes }[ui.sec]()}</div>`;
   if (isMap) mountRestMap();
-  if (typeof fxAfterRender === "function") fxAfterRender();
+  if (typeof hooks.fxAfterRender === "function") hooks.fxAfterRender();
 }
 
 /* ---------- início ---------- */
 function viewHome() {
-  const its = S.items, films = its.filter(i => i.kind === "filme"), rests = its.filter(i => i.kind === "rest"), shows = its.filter(i => i.kind === "show");
+  const cur = getTheme(), its = S.items, films = its.filter(i => i.kind === "filme"), rests = its.filter(i => i.kind === "rest"), shows = its.filter(i => i.kind === "show");
   const fv = films.filter(i => i.status === "visto"), rv = rests.filter(i => i.status === "visto"), sv = shows.filter(i => i.status === "visto");
   const fa = avg(fv.filter(i => i.rating != null).map(i => i.rating)), ra = avg(rv.filter(i => i.rating != null).map(i => i.rating)), sa = avg(sv.filter(i => i.rating != null).map(i => i.rating));
-  const hero = `<div class="hero"><div class="hsym">${symbol(CUR.id, 46)}</div><p class="eyebrow">${esc(S.names[0])} &amp; ${esc(S.names[1])}</p><h1>Nossas noites, <em>registradas.</em></h1>${its.length ? `<div class="btns2" style="margin-top:14px"><button class="btn primary" data-act="roulopen0" data-k="all">${ico("dice", 18)} O que vamos fazer hoje?</button><button class="btn" data-act="retro">${ico("spark", 18)} Nosso Ano</button><button class="btn" data-act="listsopen">${ico("list", 18)} Listas${(S.lists || []).length ? ` (${S.lists.length})` : ""}</button></div>` : ""}</div>`;
-  if (!its.length) return hero + `<div class="empty"><h2>Vamos começar o diário de vocês</h2><p class="muted">Importe seus filmes do Letterboxd ou registre o primeiro programa a dois.</p><ol class="steps" style="text-align:left;max-width:440px;margin:18px auto 0"><li>Importe o ZIP (ou os CSVs) exportado do Letterboxd.</li><li>Avaliem juntos cada filme e cada restaurante: nota, onde e quando.</li><li>Programem os próximos na Agenda.</li></ol><div class="acts"><button class="btn primary" data-act="nav" data-sec="ajustes" data-to="sec-imp">Importar do Letterboxd</button><button class="btn" data-act="add">Adicionar manualmente</button></div></div>`;
+  const hero = `<div class="hero"><div class="hsym">${symbol(cur.id, 46)}</div><p class="eyebrow">${esc(S.names[0])} &amp; ${esc(S.names[1])}</p><h1>Nossas noites, <em>registradas.</em></h1>${its.length ? `<div class="btns2" style="margin-top:14px"><button class="btn primary" data-act="roulopen0" data-k="all">${ico("dice", 18)} O que vamos fazer hoje?</button><button class="btn" data-act="retro">${ico("spark", 18)} Nosso Ano</button><button class="btn" data-act="listsopen">${ico("list", 18)} Listas${(S.lists || []).length ? ` (${S.lists.length})` : ""}</button></div>` : ""}</div>`;
+  if (!its.length) return hero + `<div class="empty"><h2>Vamos começar o diário de vocês</h2><p class="muted">Importe seus filmes do Letterboxd, explore pelo TMDB ou registre o primeiro programa a dois.</p><ol class="steps" style="text-align:left;max-width:440px;margin:18px auto 0"><li>Configure sua chave gratuita do TMDB em Ajustes ou importe do Letterboxd.</li><li>Avaliem juntos cada filme, restaurante ou evento: nota, onde e quando.</li><li>Programem os próximos na Agenda.</li></ol><div class="acts"><button class="btn primary" data-act="nav" data-sec="ajustes" data-to="sec-tmdb">Configurar TMDB</button><button class="btn" data-act="nav" data-sec="ajustes" data-to="sec-imp">Importar do Letterboxd</button><button class="btn" data-act="add">Adicionar manualmente</button></div></div>`;
   const hasSer = fv.some(isSeries);
   const stats = `<div class="stats"><div class="stat film"><div class="n" data-count="${fv.length}">${fv.length}</div><div class="l">${hasSer ? "filmes e séries vistos" : "filmes vistos"}</div></div><div class="stat film"><div class="n" ${fa != null ? `data-count="${fa.toFixed(1)}" data-dec="1"` : ""}>${fa != null ? fa.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos filmes</div></div><div class="stat food"><div class="n" data-count="${rv.length}">${rv.length}</div><div class="l">restaurantes visitados</div></div><div class="stat food"><div class="n" ${ra != null ? `data-count="${ra.toFixed(1)}" data-dec="1"` : ""}>${ra != null ? ra.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos restaurantes</div></div><div class="stat show"><div class="n" data-count="${sv.length}">${sv.length}</div><div class="l">eventos vividos</div></div><div class="stat show"><div class="n" ${sa != null ? `data-count="${sa.toFixed(1)}" data-dec="1"` : ""}>${sa != null ? sa.toFixed(1).replace(".", ",") : "—"}</div><div class="l">nota média dos eventos</div></div></div>`;
   const today = todayStr();
@@ -99,8 +123,8 @@ function viewHome() {
   const best = k => sortItems(its.filter(i => i.kind === k && i.status === "visto" && i.rating != null), "rating").slice(0, 10);
   const bf = best("filme"), br = best("rest"), bs = best("show");
   const sc = (t, l, sec) => l.length ? `<div class="sechead"><h2>${t}</h2><button class="link" data-act="nav" data-sec="${sec}">ver todos</button></div><div class="scroller">${l.map(card).join("")}</div>` : "";
-  const wl = its.filter(isWant), up = sortItems(wl.length ? wl : its.filter(i => i.kind === "filme" && i.status === "quero" && i.src === "catalogo"), "rank").slice(0, 10);
-  return hero + stats + panels + sc("Filmes que mais amamos", bf, "filmes") + sc(wl.length ? "Queremos ver" : "Sugestões do catálogo", up, "filmes") + sc("Restaurantes que mais amamos", br, "rest") + sc("Eventos que mais amamos", bs, "eventos");
+  const wl = sortItems(its.filter(isWant), "recent", "quero").slice(0, 10);
+  return hero + stats + panels + sc("Filmes que mais amamos", bf, "filmes") + sc("Queremos ver", wl, "filmes") + sc("Restaurantes que mais amamos", br, "rest") + sc("Eventos que mais amamos", bs, "eventos");
 }
 
 /* ---------- coleções ---------- */
@@ -119,15 +143,15 @@ function filtered(kind) {
   if (u.art) { const q = norm(u.art); l = l.filter(i => norm(i.artists || "").includes(q)); }
   if (u.cast) { const q = norm(u.cast); l = l.filter(i => i.tm && (i.tm.cast || []).some(c => norm(c.n).includes(q))); }
   const q = norm(u.q);
-  if (q) l = l.filter(i => norm([i.title, i.orig, i.year, i.director, i.genre, i.progress || "", isSeries(i) ? "serie" : "", i.tm ? (i.tm.cast || []).map(c => c.n).join(" ") + " " + (i.tm.keywords || []).join(" ") : "", i.where, i.cuisine, i.notes, i.dishes, i.artists, i.city, i.etype, i.hl, i.osm ? i.osm.ad + " " + (i.osm.fl || []).join(" ") + " " + i.osm.br : "", (i.tags || []).join(" ")].join(" ")).includes(q));
+  if (q) l = l.filter(i => searchText(i).includes(q));
   return sortItems(l, u.sort, u.st);
 }
-function listHTML(kind) {
+export function listHTML(kind) {
   const u = ui[KUI[kind]], l = filtered(kind), shown = l.slice(0, u.n);
   if (!l.length) {
     const any = S.items.some(i => i.kind === kind);
     if (u.q || u.dir || u.cast || u.g || u.bairro || u.cuis || u.t || u.y || u.art) { const sem = u.cast ? S.items.filter(i => i.kind === "filme" && !i.tm).length : 0; return `<div class="empty"><p class="muted">Nada encontrado com esses filtros.${sem ? ` ${sem} filmes ainda não têm elenco: use Ajustes › Completar o que falta.` : ""}</p></div>`; }
-    if (!any) return `<div class="empty"><h2>${kind === "filme" ? "Nenhum filme ainda" : kind === "show" ? "Nenhum evento ainda" : "Nenhum restaurante ainda"}</h2><p class="muted">${kind === "filme" ? "Importem o export do Letterboxd ou adicionem um filme." : kind === "show" ? "Registrem o primeiro festival, rave ou show de vocês, ou programem o próximo." : "Registrem o primeiro restaurante de vocês."}</p><div class="acts">${kind === "filme" ? '<button class="btn primary" data-act="nav" data-sec="ajustes" data-to="sec-imp">Importar do Letterboxd</button>' : ""}${kind === "filme" ? '<button class="btn" data-act="txopen" data-tab="buscar">Explorar no TMDB</button>' : ""}<button class="btn ${kind === "filme" ? "" : "primary"}" data-act="add">Adicionar</button></div></div>`;
+    if (!any) return `<div class="empty"><h2>${kind === "filme" ? "Nenhum filme ainda" : kind === "show" ? "Nenhum evento ainda" : "Nenhum restaurante ainda"}</h2><p class="muted">${kind === "filme" ? "Explore pelo TMDB, importe do Letterboxd ou adicione um filme." : kind === "show" ? "Registrem o primeiro festival, rave ou show de vocês, ou programem o próximo." : "Registrem o primeiro restaurante de vocês."}</p><div class="acts">${kind === "filme" ? '<button class="btn primary" data-act="txopen" data-tab="buscar">Explorar no TMDB</button><button class="btn" data-act="nav" data-sec="ajustes" data-to="sec-imp">Importar do Letterboxd</button>' : ""}<button class="btn ${kind === "filme" ? "" : "primary"}" data-act="add">Adicionar</button></div></div>`;
     return `<div class="empty"><p class="muted">${u.st === "avaliar" ? "Tudo avaliado por aqui." : kind === "filme" && u.st === "quero" ? `Nada salvo ainda. Em <b>Geral</b>, toquem no marcador ${ico("mark", 14)} na capa do filme para guardá-lo em Queremos ver.` : "Nada nesta lista."}</p></div>`;
   }
   return `<div class="grid ${kind === "rest" ? "rest" : kind === "show" ? "show" : ""}">${shown.map(card).join("")}</div>` +
@@ -136,8 +160,8 @@ function listHTML(kind) {
 function filmFilters(u) {
   const films = S.items.filter(i => i.kind === "filme");
   const pt = (a, b) => a.localeCompare(b, "pt-BR");
-  const dirs = [...new Set(films.flatMap(i => (i.director || "").split(",").map(x => x.trim()).filter(Boolean)))].sort(pt);
-  const cast = [...new Set(films.flatMap(i => ((i.tm && i.tm.cast) || []).map(c => c.n)))].sort(pt).slice(0, 2000);
+  const dirs = [...new Set(films.flatMap(i => (i.director || "").split(",").map(x => x.trim()).filter(Boolean)))].sort(pt).slice(0, 300);
+  const cast = [...new Set(films.flatMap(i => ((i.tm && i.tm.cast) || []).map(c => c.n)))].sort(pt).slice(0, 300);
   const base = u.st === "geral" ? films : u.st === "visto" ? films.filter(i => i.status === "visto") : u.st === "quero" ? films.filter(isWant) : films.filter(i => i.status === "visto" && i.rating == null);
   const nSer = base.filter(isSeries).length, nMov = base.length - nSer;
   const subBar = `<div class="seg" style="margin:-6px 0 12px">${[["", "Todos", base.length], ["filme", "Filmes", nMov], ["serie", "Séries", nSer]].map(x => `<button type="button" class="chip" data-act="fsub" data-sub="${x[0]}" aria-pressed="${(u.sub || "") === x[0]}">${x[1]}<b>${x[2]}</b></button>`).join("")}</div>`;
@@ -193,7 +217,7 @@ function sugRows() {
   const cmp = { rating: (a, b) => ra(b) - ra(a) || pr(a) - pr(b) || vis(b) - vis(a), price: (a, b) => pr(a) - pr(b) || ra(b) - ra(a), value: (a, b) => (ra(b) / (priceN(b.price) || 3)) - (ra(a) / (priceN(a.price) || 3)) || ra(b) - ra(a) }[g.sort] || (() => 0);
   return l.sort((a, b) => cmp(a, b) || a.title.localeCompare(b.title, "pt-BR"));
 }
-function sugList() {
+export function sugList() {
   const rows = sugRows(), g = ui.sg, shown = rows.slice(0, g.n);
   if (!rows.length) return `<div class="empty"><p class="muted">Nenhum restaurante com esses critérios. Tentem outro horário, outra cozinha ou mais faixas de preço.</p></div>`;
   return `<p class="muted" style="margin:0 0 10px;font-size:13px">${rows.length} ${rows.length === 1 ? "opção" : "opções"}</p>` + shown.map(p => `<div class="sg" role="button" tabindex="0" data-act="open" data-id="${p.open.id}"><div class="info"><b>${esc(p.title)}</b><small>${esc([p.cuisine, p.where, p.price].filter(Boolean).join(" · ") || "sem detalhes")}</small><small>${p.avg != null ? `nota ${fmt(Math.round(p.avg * 10) / 10)} · ${p.rated.length} ${p.rated.length === 1 ? "visita" : "visitas"}` : p.visits.length ? "visitado, sem nota dos dois" : "ainda não fomos"}${p._o && p._o.known ? " · hoje " + esc(p._o.today) : ""}</small></div><div class="side2">${ohPill(p)}<button type="button" class="btn sm" data-act="newvisit" data-key="${esc(p.key)}">Fomos!</button></div></div>`).join("") +
@@ -214,9 +238,9 @@ function viewCollection(kind) {
   if (!u.touched && u.st === "visto" && !c.visto && c.quero) u.st = "quero";
   const chips = isF ? [["quero", "Queremos ver"], ["visto", "Já vimos"], ["geral", "Geral"]] : isS ? [["quero", "Queremos ir"], ["visto", "Já fomos"], ["geral", "Geral"]] : [["visto", "Visitados"], ["quero", "Quero ir"], ["avaliar", "Por avaliar"]];
   const pend = (isF || isS) && c.avaliar ? `<button class="chip" data-act="chip" data-k="${k}" data-st="avaliar" aria-pressed="${u.st === "avaliar"}" title="${isF ? "Já vimos" : "Já fomos"}, mas falta a nota de um dos dois">Por avaliar<b>${c.avaliar}</b></button>` : "";
-  const sorts = isF ? [["recent", "Mais recentes"], ["rating", "Nossa nota"], ["lb", "Nota Letterboxd"], ["rank", "Ranking do catálogo"], ["title", "Título A–Z"], ["year", "Ano de lançamento"], ["dir", "Diretor A–Z"]] : isS ? [["recent", "Mais recentes"], ["rating", "Nossa nota"], ["title", "Nome A–Z"], ["cost", "Maior gasto"]] : [["recent", "Mais recentes"], ["rating", "Nossa nota"], ["title", "Nome A–Z"]];
+  const sorts = isF ? [["recent", "Mais recentes"], ["rating", "Nossa nota"], ["lb", "Nota Letterboxd"], ["title", "Título A–Z"], ["year", "Ano de lançamento"], ["dir", "Diretor A–Z"]] : isS ? [["recent", "Mais recentes"], ["rating", "Nossa nota"], ["title", "Nome A–Z"], ["cost", "Maior gasto"]] : [["recent", "Mais recentes"], ["rating", "Nossa nota"], ["title", "Nome A–Z"]];
   const sub = `${c.visto} ${isF ? "vistos" : isS ? "vividos" : "visitados"} · ${c.quero} ${isF ? "para ver" : isS ? "para ir" : "na fila"}${c.avaliar ? " · " + c.avaliar + " por avaliar" : ""}`;
-  const HEAD = `<div class="head"><div><h1>${isF ? "Filmes" : isS ? "Eventos" : "Restaurantes"}</h1><p class="sub">${sub}</p></div><div class="btnrow">${isF ? `<button class="btn" data-act="txopen" data-tab="buscar">${ico("search", 18)} Explorar no TMDB</button>` : ""}${kind === "rest" ? `<button class="btn" data-act="nav" data-sec="ajustes" data-to="sec-imp-osm">${ico("search", 18)} Importar de Curitiba</button>` : ""}<button class="btn primary desk" data-act="add">${ico("plus", 18)} ${isF ? "Adicionar filme" : isS ? "Adicionar evento" : "Adicionar restaurante"}</button></div></div>`;
+  const HEAD = `<div class="head"><div><h1>${isF ? "Filmes" : isS ? "Eventos" : "Restaurantes"}</h1><p class="sub">${sub}</p></div><div class="btnrow">${isF ? `<button class="btn" data-act="txopen" data-tab="buscar">${ico("search", 18)} Explorar no TMDB</button>` : ""}${kind === "rest" ? `<button class="btn" data-act="nav" data-sec="ajustes" data-to="sec-imp-osm">${ico("search", 18)} Buscar no OSM</button>` : ""}<button class="btn primary desk" data-act="add">${ico("plus", 18)} ${isF ? "Adicionar filme" : isS ? "Adicionar evento" : "Adicionar restaurante"}</button></div></div>`;
   if (kind === "rest" && u.sec !== "lista") {
     const body = u.sec === "mapa" ? restMapHTML() : u.sec === "ranking" ? rankingHTML() : suggestHTML();
     return HEAD + restTabs() + body;
@@ -289,9 +313,10 @@ function viewAgenda() {
 
 /* ---------- ajustes ---------- */
 function themePickerHTML() {
-  return `<div class="card2" id="sec-tema"><h3>Aparência &amp; Temas</h3><p class="muted" style="font-size:14px">Escolha o visual do diário de vocês. Cada tema adapta paleta, tipografia, selos de nota e animações (salvo neste aparelho e no backup).</p>
+  const cur = getTheme();
+  return `<div class="card2" id="sec-tema"><h3>Aparência &amp; Temas</h3><p class="muted" style="font-size:14px">Escolha o visual do diário de vocês. Cada tema adapta paleta, tipografia, selos de nota, mapa e cards compartilháveis (salvo neste aparelho e no backup).</p>
   <div class="theme-grid">${THEMES.map(t => {
-    const on = CUR.id === t.id;
+    const on = cur.id === t.id;
     const sw = (t.sw || [t.v.bg, t.v.film, t.v.food, t.v.gold]).map(c => `<i style="background:${c}"></i>`).join("");
     return `<button type="button" class="theme-card" data-act="settheme" data-theme="${t.id}" aria-pressed="${on}">
       <div class="tc-top"><span class="tc-n">${t.n} · ${t.dark ? "DARK" : "LIGHT"}</span>${on ? '<span class="tc-chk" aria-label="Ativo">✓</span>' : ""}</div>
@@ -302,24 +327,19 @@ function themePickerHTML() {
   }).join("")}</div></div>`;
 }
 function viewAjustes() {
-  return `<div class="head"><div><h1>Ajustes</h1><p class="sub" id="devInfo" style="font-size:12px">${esc(DEV.info || "")}</p></div></div>
+  return `<div class="head"><div><h1>Ajustes</h1><p class="sub">Preferências, integrações e backup do diário.</p></div></div>
   ${storageOk ? "" : '<div class="warn"><b>Armazenamento indisponível neste modo.</b> O que você registrar pode se perder ao fechar a página. Baixe um backup com frequência.</div>'}
-  ${(() => { if (!SY.F && !SY.loading) syLoad(); return syncCard(); })()}
+  ${syncCard()}
   ${themePickerHTML()}
   <div class="card2"><h3>Quem somos</h3><div class="row2" style="margin-top:10px"><div><input type="text" id="nA" aria-label="Seu nome" value="${esc(S.names[0])}"></div><div><input type="text" id="nB" aria-label="Nome dela" value="${esc(S.names[1])}"></div></div></div>
-  <div class="card2" id="sec-imp"><h3>Importar do Letterboxd</h3><p class="muted" style="font-size:14px">No Letterboxd: <b>Settings › Data › Export your data</b>. Escolha o arquivo <b>.zip</b> inteiro (ou os CSVs <i>watched, ratings, diary, watchlist, reviews</i>). Pode importar de novo quando quiser: nada é duplicado e as notas de vocês nunca são sobrescritas.</p>
-  <div class="btns"><button class="btn primary" data-act="pick" data-in="fLB">Escolher ZIP ou CSVs</button></div><input type="file" id="fLB" accept=".zip,.csv" multiple hidden>${ui.imp ? `<div class="out">${ui.imp}</div>` : ""}</div>
-  ${imCard()}
-  ${osmCard()}
-  <div class="card2"><h3>Catálogo: melhores filmes de 2010 a 2026</h3><p class="muted" style="font-size:14px">${CATALOG_COUNT} filmes do ranking de maior nota média do Letterboxd (Top 250 dos anos 2010 e 2020, posição de out/2026), com título em português, ano de lançamento, diretor e gênero. Entram em “Quero ver”. Os que você já importou do Letterboxd só ganham os dados que faltam.</p>
-  <div class="btns"><button class="btn primary" data-act="catalog">Atualizar catálogo</button><button class="btn" data-act="catalogrm">Remover itens do catálogo que não mexi</button></div>${ui.cat ? `<div class="out">${ui.cat}</div>` : ""}</div>
-  <div class="card2" id="sec-tmdb"><h3>TMDB: pôsteres, fichas e descoberta</h3><p class="muted" style="font-size:14px">Com uma chave gratuita (themoviedb.org › Configurações › API), o app busca qualquer filme: pôster em português, sinopse, elenco, equipe, duração, classificação, onde assistir no Brasil, trailer e mais. Também mostra o que está em cartaz, sugere filmes parecidos com os que vocês amaram e deixa explorar a filmografia de um diretor ou ator.</p>
+  <div class="card2" id="sec-tmdb"><h3>TMDB: pôsteres, fichas e descoberta</h3><p class="muted" style="font-size:14px">Com uma chave gratuita de <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener" style="color:var(--accT)">themoviedb.org › Configurações › API</a>, o app busca qualquer filme: pôster em português, sinopse, elenco, equipe, duração, classificação, onde assistir no Brasil e trailer. Veja o passo a passo completo em <code>docs/SETUP-TMDB.md</code>.</p>
   <div class="fld" style="margin-top:12px"><label class="f" for="tkey">Chave da API (v3) ou token (v4)</label><input type="password" id="tkey" autocomplete="off" value="${esc(TMDBKEY)}" placeholder="cole aqui"></div>
   <div class="btns"><button class="btn primary" data-act="txopen" data-tab="buscar">Explorar o TMDB</button><button class="btn" data-act="tmdb">Completar o que falta nos meus filmes</button><button class="btn" data-act="tmdball">Atualizar todos</button></div>${ui.tmdb ? `<div class="out" id="tmdbOut">${ui.tmdb}</div>` : '<div class="out" id="tmdbOut" hidden></div>'}
-  <p class="attr">Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB. Dados de streaming: JustWatch. A chave fica só neste aparelho.</p></div>
-  <div class="card2"><h3>Pôsteres e fotos em lote</h3><p class="muted" style="font-size:14px">O export do Letterboxd <b>não traz imagens</b>. Selecione várias imagens de uma vez: o app liga cada uma ao título pelo nome do arquivo (ex.: <i>Parasita (2019).jpg</i> ou <i>Cantina do Zé.png</i>). Também dá para adicionar a foto de cada item ao editá-lo.</p>
-  <div class="btns"><button class="btn" data-act="pick" data-in="fPst">Escolher imagens</button></div><input type="file" id="fPst" accept="image/*" multiple hidden>${ui.pst ? `<div class="out">${ui.pst}</div>` : ""}</div>
-  <div class="card2"><h3>Backup</h3><p class="muted" style="font-size:14px">O arquivo JSON inclui registros, notas, fotos e o tema escolhido. A planilha CSV serve para abrir no Excel ou Google Planilhas.</p>
+  <p class="attr">Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB. Dados de streaming: JustWatch. A chave fica salva apenas neste aparelho.</p></div>
+  <div class="card2" id="sec-imp"><h3>Importar do Letterboxd</h3><p class="muted" style="font-size:14px">No Letterboxd: <b>Settings › Data › Export your data</b>. Escolha o arquivo <b>.zip</b> inteiro (ou os CSVs <i>watched, ratings, diary, watchlist, reviews</i>). Pode importar de novo quando quiser: nada é duplicado e as notas de vocês nunca são sobrescritas.</p>
+  <div class="btns"><button class="btn primary" data-act="pick" data-in="fLB">Escolher ZIP ou CSVs</button></div><input type="file" id="fLB" accept=".zip,.csv" multiple hidden>${ui.imp ? `<div class="out">${ui.imp}</div>` : ""}</div>
+  ${osmCard()}
+  <div class="card2"><h3>Backup</h3><p class="muted" style="font-size:14px">O arquivo JSON inclui registros, notas, listas, fotos e o tema escolhido. A planilha CSV serve para abrir no Excel ou Google Planilhas.</p>
   <div class="btns"><button class="btn primary" data-act="backup">Baixar backup (.json)</button><button class="btn" data-act="csv">Exportar planilha (.csv)</button><button class="btn" data-act="pick" data-in="fRs">Restaurar backup</button></div><input type="file" id="fRs" accept=".json" hidden></div>
   <div class="card2"><h3>Zona de perigo</h3><p class="muted" style="font-size:14px">Apaga todos os registros e fotos deste aparelho.</p><div class="btns"><button class="btn danger" style="border:1px solid var(--danger)" data-act="wipe">Apagar tudo</button></div></div>`;
 }

@@ -18,6 +18,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Install dependencies
+        run: npm ci
+
       - name: Run unit tests
         run: npm test
 
@@ -27,9 +30,9 @@ jobs:
       - name: Verify build outputs
         run: |
           test -s public/index.html
-          test -s public/catalog.json
           test -s public/sw.js
           test -s public/version.json
+          ls public/app.*.js public/app.*.css
 
   e2e:
     needs: test-and-build
@@ -61,6 +64,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Build production bundle
         env:

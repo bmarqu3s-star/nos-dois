@@ -1,9 +1,11 @@
+import { $, getTheme } from "./state.js";
+
 /* ---------- ui-fx: micro-interações, 3D tilt/spotlight, number ticker e confete ---------- */
 const FX_RM = () => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FX_FINE = () => window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 let _fxBound = false;
-function fxInitGlobal() {
+export function fxInitGlobal() {
   if (_fxBound) return;
   _fxBound = true;
   if (!FX_FINE()) return;
@@ -49,7 +51,7 @@ function fxInitGlobal() {
   }, { passive: true });
 }
 
-function fxNumberTicker(root) {
+export function fxNumberTicker(root) {
   if (!root || FX_RM()) return;
   const nodes = root.querySelectorAll("[data-count]");
   nodes.forEach(el => {
@@ -68,7 +70,7 @@ function fxNumberTicker(root) {
   });
 }
 
-function fxAfterRender() {
+export function fxAfterRender() {
   const v = $("#view");
   if (!v) return;
   if (!FX_RM()) {
@@ -81,19 +83,19 @@ function fxAfterRender() {
   fxNumberTicker(v);
 }
 
-function fxStampBadge(el) {
+export function fxStampBadge(el) {
   if (!el || FX_RM()) return;
   el.classList.remove("fx-stamp");
   void el.offsetWidth;
   el.classList.add("fx-stamp");
 }
 
-function fxThemeTransition(fn) {
+export function fxThemeTransition(fn) {
   if (FX_RM() || typeof document.startViewTransition !== "function") { fn(); return; }
   try { document.startViewTransition(() => fn()); } catch (e) { fn(); }
 }
 
-function fxConfetti() {
+export function fxConfetti() {
   if (FX_RM()) return;
   let c = $("#fxConfetti");
   if (c) c.remove();
@@ -105,7 +107,8 @@ function fxConfetti() {
   document.body.appendChild(c);
   const ctx = c.getContext("2d");
   ctx.scale(dpr, dpr);
-  const pal = (CUR && CUR.sw && CUR.sw.length) ? CUR.sw : ["#E5A93C", "#C93B4B", "#8CE6C4", "#C9B6FF"];
+  const cur = getTheme();
+  const pal = (cur && cur.sw && cur.sw.length) ? cur.sw : ["#E5A93C", "#C93B4B", "#8CE6C4", "#C9B6FF"];
   const pts = Array.from({ length: 42 }, () => {
     const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.4;
     const spd = 6 + Math.random() * 9;

@@ -1,12 +1,15 @@
+import { esc, safeUrl, fmt, fmtDate, todayStr, isWant, keyOf } from "../lib/pure.js";
+import { $, S, TMDBKEY, ui, ico, hasImg, setImg, resizeImage, save, newItem, saveFocus, restoreFocus, toast, hooks } from "./state.js";
+
 /* ---------- TMDB: busca, descoberta e ficha completa ---------- */
 const TMI = "https://image.tmdb.org/t/p/";
 const tmCache = new Map();
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-const TMGENRES = [["28", "Ação"], ["12", "Aventura"], ["16", "Animação"], ["35", "Comédia"], ["80", "Crime"], ["99", "Documentário"], ["18", "Drama"], ["10751", "Família"], ["14", "Fantasia"], ["36", "História"], ["27", "Terror"], ["10402", "Música"], ["9648", "Mistério"], ["10749", "Romance"], ["878", "Ficção científica"], ["53", "Suspense"], ["10752", "Guerra"], ["37", "Faroeste"]];
+export const TMGENRES = [["28", "Ação"], ["12", "Aventura"], ["16", "Animação"], ["35", "Comédia"], ["80", "Crime"], ["99", "Documentário"], ["18", "Drama"], ["10751", "Família"], ["14", "Fantasia"], ["36", "História"], ["27", "Terror"], ["10402", "Música"], ["9648", "Mistério"], ["10749", "Romance"], ["878", "Ficção científica"], ["53", "Suspense"], ["10752", "Guerra"], ["37", "Faroeste"]];
 const money = n => n ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n) : "";
 const dur = m => m ? ((m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60 ? (m % 60) + "min" : "")).trim() : "";
 
-async function tmdbGet(path, params = {}, nocache) {
+export async function tmdbGet(path, params = {}, nocache) {
   if (!TMDBKEY) throw new Error("Falta a chave da API do TMDB (Ajustes).");
   const u = new URL("https://api.themoviedb.org/3" + path), o = {};
   const p = { language: "pt-BR", ...params };
@@ -96,7 +99,7 @@ async function tmAdd(m, status) {
 }
 
 /* ficha completa (usada no editor e no explorador) */
-function fichaHTML(t, m, click) {
+export function fichaHTML(t, m, click) {
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : "";
   const chips = a => (a || []).map(x => click ? `<button type="button" class="pchip" data-act="setwhere" data-v="${esc(x)}">${esc(x)}</button>` : `<span class="pchip">${esc(x)}</span>`).join("");
   const p = t.prov || {};
@@ -111,10 +114,18 @@ function fichaHTML(t, m, click) {
 }
 
 /* explorador: busca, em cartaz, em breve, em alta, melhores, para vocês, descobrir, pessoas */
-let TX = null, txT = null;
+export let TX = null;
+let txT = null;
+export function scheduleTxSearch(q) {
+  if (!TX) return;
+  TX.q = q;
+  clearTimeout(txT);
+  txT = setTimeout(() => { TX.detail = null; TX.person = null; txLoad(true); }, 450);
+}
+
 const TXTABS = [["buscar", "Buscar"], ["cartaz", "Em cartaz"], ["breve", "Em breve"], ["alta", "Em alta"], ["top", "Mais bem avaliados"], ["voces", "Para vocês"], ["descobrir", "Descobrir"]];
-function openExplorer(tab) {
-  if (!TMDBKEY) { toast("Cole a chave do TMDB em Ajustes para explorar"); go("ajustes", "sec-tmdb"); return; }
+export function openExplorer(tab) {
+  if (!TMDBKEY) { toast("Cole a chave do TMDB em Ajustes para explorar"); hooks.go("ajustes", "sec-tmdb"); return; }
   TX = { tab: tab || "buscar", mode: "filme", q: "", page: 1, total: 1, items: [], loading: false, err: "", detail: null, person: null, f: { genre: "", from: "", to: "", min: "", sort: "popularity.desc", lang: "", stream: "" } };
   const tmx = $("#tmx");
   saveFocus(tmx);
@@ -122,8 +133,8 @@ function openExplorer(tab) {
   drawTX(); txLoad(true);
   setTimeout(() => tmx.querySelector('[data-act="txclose"]')?.focus(), 20);
 }
-function closeExplorer() { const tmx = $("#tmx"); TX = null; tmx.hidden = true; document.body.style.overflow = $("#modal").hidden ? "" : "hidden"; restoreFocus(tmx); }
-function drawTX() {
+export function closeExplorer() { const tmx = $("#tmx"); TX = null; tmx.hidden = true; document.body.style.overflow = $("#modal").hidden ? "" : "hidden"; restoreFocus(tmx); }
+export function drawTX() {
   if (!TX) return;
   $("#tmx").innerHTML = `<div class="sheet wide"><div class="m-head"><h2>Explorar no TMDB</h2><button type="button" class="x" data-act="txclose" aria-label="Fechar">✕</button></div>
   <div class="seg" style="margin-bottom:14px">${TXTABS.map(t => `<button type="button" class="chip" data-act="txtab" data-tab="${t[0]}" aria-pressed="${TX.tab === t[0]}">${t[1]}</button>`).join("")}</div>
@@ -172,7 +183,7 @@ function txDetailHTML() {
     : `<button type="button" class="btn primary" data-act="txadd" data-id="${d.id}" data-st="quero">Queremos ver</button><button type="button" class="btn" data-act="txadd" data-id="${d.id}" data-st="visto">Já assistimos</button><button type="button" class="btn" data-act="txadd" data-id="${d.id}" data-st="agendar">Programar</button>`;
   return `${back}<div class="txd"><div class="txp">${img}</div><div class="txi"><h2>${esc(d.title)}</h2>${d.original_title && d.original_title !== d.title ? `<p class="muted" style="font-size:13px">${esc(d.original_title)}</p>` : ""}<div class="btns2">${acts}</div></div></div>${fichaHTML(t, m, false)}`;
 }
-function drawTXList() {
+export function drawTXList() {
   const el = $("#txlist"); if (!el || !TX) return;
   const X = TX;
   if (X.detail) { el.innerHTML = txDetailHTML(); return; }
@@ -201,7 +212,7 @@ async function txRecs() {
   if (!base.length) throw new Error("Avalie alguns filmes com nota 7,5 ou mais para eu sugerir parecidos.");
   const score = new Map();
   for (const it of base) {
-    if (!it.tmdbId) { try { it.tmdbId = await tmResolve(it); if (it.tmdbId) markDirty(it.id); } catch (e) { } }
+    if (!it.tmdbId) { try { it.tmdbId = await tmResolve(it); if (it.tmdbId) hooks.markDirty(it.id); } catch (e) { } }
     if (!it.tmdbId) continue;
     const rr = await tmdbGet("/movie/" + it.tmdbId + "/recommendations", { page: 1 });
     (rr.results || []).forEach(m => { const e = score.get(m.id) || { m, n: 0, from: [] }; e.n++; e.from.push(it.title); score.set(m.id, e); });
@@ -210,7 +221,7 @@ async function txRecs() {
   const res = [...score.values()].filter(e => !tmFind(e.m)).sort((a, b) => b.n - a.n || b.m.vote_average - a.m.vote_average).slice(0, 40).map(e => ({ ...e.m, _why: e.from.slice(0, 2).join(" e ") }));
   return { results: res, total_pages: 1 };
 }
-async function txLoad(reset) {
+export async function txLoad(reset) {
   const X = TX; if (!X) return;
   if (reset) { X.page = 1; X.items = []; X.total = 1; X.err = ""; }
   X.loading = true; drawTXList();
@@ -230,12 +241,12 @@ async function txLoad(reset) {
   } catch (e) { X.err = e.message || String(e); }
   X.loading = false; if (X === TX) drawTXList();
 }
-async function txOpenDetail(id) {
+export async function txOpenDetail(id) {
   const X = TX; X.detail = { loading: true }; drawTXList();
   try { const d = await tmDetails(id); if (X !== TX) return; X.detail = { d }; } catch (e) { X.detail = { err: e.message || String(e) }; }
   if (X === TX) { drawTXList(); const sh = $("#tmx .sheet"); if (sh) sh.scrollTop = 0; }
 }
-async function txOpenPerson(id) {
+export async function txOpenPerson(id) {
   const X = TX; X.detail = null; X.err = ""; X.person = { name: "Carregando…", bio: "", items: [] }; X.loading = true; drawTXList();
   try {
     const p = await tmdbGet("/person/" + id, { append_to_response: "movie_credits" });
@@ -248,21 +259,22 @@ async function txOpenPerson(id) {
   } catch (e) { X.err = e.message || String(e); X.person = null; }
   X.loading = false; if (X === TX) drawTXList();
 }
-async function txAddFlow(id, st, btn) {
+export async function txAddFlow(id, st, btn) {
   const pool = TX ? (TX.items || []).concat(TX.person ? TX.person.items : []) : [];
   const m = pool.find(x => x.id === id) || (TX && TX.detail && TX.detail.d && TX.detail.d.id === id ? TX.detail.d : { id });
   if (btn) btn.disabled = true;
   try {
     const it = await tmAdd(m, st === "visto" ? "visto" : "quero");
     toast(`“${it.title}” ${st === "visto" ? "registrado" : "em Queremos ver"}`);
-    if (st === "visto" || st === "agendar") { closeExplorer(); render(); openEditor(it.id, null, st === "visto" ? { status: "visto" } : { focus: "date" }); return; }
+    if (st === "visto" || st === "agendar") { closeExplorer(); hooks.render(); hooks.openEditor(it.id, null, st === "visto" ? { status: "visto" } : { focus: "date" }); return; }
     if (TX) drawTXList();
-    render();
+    hooks.render();
   } catch (e) { toast("Não consegui adicionar: " + (e.message || e)); if (btn) btn.disabled = false; }
 }
-async function tmOne() {
+export async function tmOne() {
   if (!TMDBKEY) { toast("Cole a chave do TMDB em Ajustes"); return; }
-  readForm(); const it = ED.it;
+  const ED = hooks.getED(); if (!ED) return;
+  hooks.readForm(); const it = ED.it;
   if (!it.title) { toast("Digite o título primeiro"); return; }
   toast("Buscando no TMDB…");
   try {
@@ -272,109 +284,29 @@ async function tmOne() {
       if (ED._rev && ED.preview && ED.preview.startsWith("blob:")) try { URL.revokeObjectURL(ED.preview); } catch (e) { }
       ED.photo = r.poster; ED.preview = URL.createObjectURL(r.poster); ED._rev = true;
     }
-    drawEditor(); toast("Dados do TMDB carregados");
+    hooks.drawEditor(); toast("Dados do TMDB carregados");
   } catch (e) { toast("TMDB: " + (e.message || e)); }
-}
-
-/* importar do TMDB por filtro (gênero, anos, nota...) */
-const imOut = h => { ui.im = h; const e = $("#imOut"); if (e) { e.hidden = false; e.innerHTML = h; } };
-function imCard() {
-  const f = ui.imf, o = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? "selected" : ""}>${l}</option>`;
-  return `<div class="card2" id="sec-imp-tmdb"><h3>Importar do TMDB por filtro</h3><p class="muted" style="font-size:14px">Escolha gênero e faixa de anos, e o app traz os filmes que combinam, cada um com a ficha completa (sinopse, elenco, equipe, onde assistir no Brasil e pôster em português). Eles entram em “Quero ver”. Precisa da chave do TMDB (cartão abaixo).</p>
-  <div class="row2" style="margin-top:12px"><div class="fld"><label class="f" for="im_g">Gênero</label><select id="im_g" data-imf="g">${o("", "Todos", f.g)}${TMGENRES.map(g => o(g[0], g[1], f.g)).join("")}</select></div><div class="fld"><label class="f" for="im_l">Idioma original</label><select id="im_l" data-imf="l">${[["", "Qualquer"], ["pt", "Português"], ["en", "Inglês"], ["ja", "Japonês"], ["ko", "Coreano"], ["fr", "Francês"], ["es", "Espanhol"], ["it", "Italiano"], ["de", "Alemão"], ["hi", "Hindi"]].map(x => o(x[0], x[1], f.l)).join("")}</select></div></div>
-  <div class="row2"><div class="fld"><label class="f" for="im_a">Ano inicial</label><input type="text" inputmode="numeric" maxlength="4" id="im_a" data-imf="a" value="${esc(f.a)}"></div><div class="fld"><label class="f" for="im_b">Ano final</label><input type="text" inputmode="numeric" maxlength="4" id="im_b" data-imf="b" value="${esc(f.b)}"></div></div>
-  <div class="row2"><div class="fld"><label class="f" for="im_v">Mínimo de votos no TMDB</label><select id="im_v" data-imf="v">${[["50", "50"], ["200", "200"], ["500", "500"], ["1000", "1.000"], ["5000", "5.000"]].map(x => o(x[0], x[1], f.v)).join("")}</select></div><div class="fld"><label class="f" for="im_m">Nota mínima</label><select id="im_m" data-imf="m">${[["", "Qualquer"], ["6", "6"], ["6.5", "6,5"], ["7", "7"], ["7.5", "7,5"], ["8", "8"]].map(x => o(x[0], x[1], f.m)).join("")}</select></div></div>
-  <div class="row2"><div class="fld"><label class="f" for="im_n">Quantidade</label><select id="im_n" data-imf="n">${[["100", "Até 100"], ["300", "Até 300"], ["1000", "Até 1.000"], ["all", "Todos (pode demorar)"]].map(x => o(x[0], x[1], f.n)).join("")}</select></div><div class="fld"><label class="f" for="im_s">Ordem</label><select id="im_s" data-imf="s">${[["popularity.desc", "Mais populares"], ["vote_average.desc", "Maior nota"], ["vote_count.desc", "Mais votados"], ["primary_release_date.desc", "Mais recentes"]].map(x => o(x[0], x[1], f.s)).join("")}</select></div></div>
-  <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:8px"><input type="checkbox" data-imf="st" ${f.st ? "checked" : ""}> Só o que está em streaming no Brasil</label>
-  <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin-bottom:4px"><input type="checkbox" data-imf="p" ${f.p ? "checked" : ""}> Baixar os pôsteres (ocupa mais espaço no aparelho)</label>
-  <div class="btns"><button class="btn" data-act="imcount">Ver quantos filmes</button><button class="btn primary" data-act="imrun">Importar</button><button class="btn" data-act="imcancel">Parar</button><button class="btn danger" style="border:1px solid var(--danger)" data-act="imundo">Desfazer a última importação</button></div>
-  <div class="out" id="imOut" ${ui.im ? "" : "hidden"}>${ui.im || ""}</div>
-  <p class="attr">Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB. O TMDB lista no máximo 10.000 resultados por busca.</p></div>`;
-}
-function imParams(page) {
-  const f = ui.imf, p = { page, sort_by: f.s, include_adult: "false", "vote_count.gte": f.v };
-  if (f.g) p.with_genres = f.g;
-  if (f.a) p["primary_release_date.gte"] = f.a + "-01-01";
-  if (f.b) p["primary_release_date.lte"] = f.b + "-12-31";
-  if (f.m) p["vote_average.gte"] = f.m;
-  if (f.l) p.with_original_language = f.l;
-  if (f.st) { p.watch_region = "BR"; p.with_watch_monetization_types = "flatrate"; }
-  return p;
-}
-async function imCount() {
-  if (!TMDBKEY) return imOut("Cole primeiro a chave da API do TMDB (cartão abaixo).");
-  try {
-    const r = await tmdbGet("/discover/movie", imParams(1), true), n = r.total_results || 0;
-    const lim = ui.imf.n === "all" ? n : Math.min(n, parseInt(ui.imf.n, 10));
-    imOut(`<b>${n.toLocaleString("pt-BR")}</b> filmes combinam com o filtro. Vão entrar até <b>${lim.toLocaleString("pt-BR")}</b> (os que já estão na lista são pulados). Tempo estimado: ${Math.max(1, Math.ceil(lim / 300))} min.`);
-  } catch (e) { imOut("Não consegui consultar o TMDB: " + esc(e.message || e)); }
-}
-let imBusy = false, imStop = false;
-async function imRun() {
-  if (!TMDBKEY) return imOut("Cole primeiro a chave da API do TMDB (cartão abaixo).");
-  if (imBusy) return;
-  imBusy = true; imStop = false;
-  const limit = ui.imf.n === "all" ? Infinity : parseInt(ui.imf.n, 10), wantPoster = !!ui.imf.p, batch = "imp-" + Date.now();
-  let page = 1, total = 1, skipped = 0, done = 0, fail = 0, posters = 0, idx = 0; const found = [];
-  try {
-    while (!imStop && page <= Math.min(total, 500) && found.length < limit) {
-      const r = await tmdbGet("/discover/movie", imParams(page), true);
-      total = r.total_pages || 1;
-      for (const m of r.results || []) { if (found.length >= limit) break; if (tmFind(m)) skipped++; else if (!found.some(x => x.id === m.id)) found.push(m); }
-      imOut(`Listando… página ${page} de ${Math.min(total, 500)}: ${found.length} novos, ${skipped} já na lista.`);
-      page++;
-    }
-    S.lastImp = batch;
-    const worker = async () => {
-      while (!imStop) {
-        const m = found[idx++]; if (!m) return;
-        for (let t = 0; t < 3; t++) {
-          try {
-            const d = await tmdbGet("/movie/" + m.id, { append_to_response: "credits,videos,release_dates,watch/providers,keywords,external_ids", include_video_language: "pt,en" }, true);
-            const it = newItem("filme", { title: d.title || m.title || "", orig: d.original_title || m.original_title || "", year: (d.release_date || m.release_date || "").slice(0, 4), status: "quero", src: "tmdb", imp: batch });
-            tmApply(it, d); S.items.push(it);
-            const pp = d.poster_path || m.poster_path;
-            if (wantPoster && pp) { try { const blob = await (await fetch(TMI + "w342" + pp)).blob(); setImg(it.id, await resizeImage(blob, 520, 0.72), true); posters++; } catch (e) { } }
-            done++; break;
-          } catch (e) { if (t === 2 || /401/.test(e.message || "")) { fail++; break; } await sleep(1200); }
-        }
-        if ((done + fail) % 10 === 0) { imOut(`Importando… ${done + fail} de ${found.length} (${done} ok${fail ? ", " + fail + " com erro" : ""}).`); save(); }
-      }
-    };
-    await Promise.all(Array.from({ length: 5 }, worker));
-    save();
-    imOut(`<b>${imStop ? "Interrompido" : "Concluído"}.</b> ${done} filmes importados com ficha completa${wantPoster ? `, ${posters} pôsteres` : ""}${skipped ? `, ${skipped} já estavam na lista` : ""}${fail ? `, ${fail} com erro` : ""}.`);
-    render();
-  } catch (e) { save(); imOut(`Não consegui continuar (${esc(e.message || e)}). Confira a chave e a conexão.${done ? ` Até aqui: ${done} importados.` : ""}`); }
-  imBusy = false;
-}
-async function imUndo() {
-  const rm = S.items.filter(i => S.lastImp && i.imp === S.lastImp && !i.edited && i.status === "quero");
-  if (!rm.length) return toast("Nada da última importação para desfazer");
-  if (!(await askConfirm(`${rm.length} filmes da última importação (que você não alterou) serão removidos.`, "Desfazer"))) return;
-  const ids = new Set(rm.map(i => i.id)); rm.forEach(i => delImg(i.id));
-  S.items = S.items.filter(i => !ids.has(i.id)); save(); imOut(`${rm.length} filmes removidos.`); render();
 }
 
 /* completar vários filmes de uma vez */
 let tmdbBusy = false;
-async function enrichTMDB(force) {
+export async function enrichTMDB(force) {
   const out = h => { ui.tmdb = h; const e = $("#tmdbOut"); if (e) { e.hidden = false; e.innerHTML = h; } };
   if (!TMDBKEY) return out("Cole primeiro a chave da API do TMDB.");
   if (tmdbBusy) return;
   const todo = S.items.filter(i => i.kind === "filme" && (force || !i.tm || !hasImg(i.id) || !i.director || !i.genre));
-  if (!todo.length) return out("Todos os filmes já têm a ficha completa. Use “Atualizar tudo” para refazer.");
+  if (!todo.length) return out("Todos os filmes já têm a ficha completa. Use “Atualizar todos” para refazer.");
   tmdbBusy = true; let ok = 0, posters = 0, miss = 0, n = 0;
   try {
     for (const it of todo) {
       n++; out(`Buscando ${n} de ${todo.length}: ${esc(it.title)}…`);
       const r = await tmFetchInto(it, !hasImg(it.id));
       if (!r) { miss++; continue; }
-      markDirty(it.id);
+      hooks.markDirty(it.id);
       if (r.poster) { setImg(it.id, r.poster); posters++; }
       ok++; if (n % 10 === 0) save();
     }
-    save(); out(`<b>Concluído.</b> ${ok} filmes com ficha completa, ${posters} pôsteres em português baixados${miss ? `, ${miss} sem correspondência` : ""}.`); render();
+    save(); out(`<b>Concluído.</b> ${ok} filmes com ficha completa, ${posters} pôsteres em português baixados${miss ? `, ${miss} sem correspondência` : ""}.`); hooks.render();
   } catch (e) {
     save();
     out(`Não consegui falar com o TMDB (${esc(e.message || e)}). Confira a chave e a conexão.${ok ? ` Até aqui: ${ok} atualizados.` : ""}`);

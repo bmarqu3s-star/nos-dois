@@ -1,3 +1,24 @@
+import { norm, safeUrl, fmt, pad, todayStr, isWant, KUI, KOF } from "./lib/pure.js";
+import { $, uid, debounce, S, ui, IMG_KEYS, ATT_KEYS, mediaCacheClear, resizeImage, dbWrite, delImg, attSave, save, loadAll, replaceState, setTmdbKey, applyTheme, setTheme, trapTab, toast, askConfirm, hooks } from "./modules/state.js";
+import { SY, markDirty, markImgDirty, syUi, syLoad, syncSoon, syncDelete, syReset, syIn, syOut, syCreate, syJoin, syInvite, syBoot } from "./modules/sync.js";
+import { invalidatePlaces, placeAutofill, newVisit, osmSearch, osmPick, osmAdd, fetchBlobSafe, osmFetchPhotoIntoEditor, osmFetchPhotosBatch, stopOsmImgBatch } from "./modules/osm.js";
+import { TX, scheduleTxSearch, openExplorer, closeExplorer, drawTX, drawTXList, txLoad, txOpenDetail, txOpenPerson, txAddFlow, tmOne, enrichTMDB } from "./modules/tmdb.js";
+import { mapFindNearMe, ROUL, openRoulette, drawRoulette, spinRoulette, RETRO, openRetro, drawRetro, LISTS, openLists, drawLists, renderListCands, closeFeat, shareItemCard, shareRetroCard, exportICS, exportAgendaICS } from "./modules/features.js";
+import { ED, AV, findIt, attGC, attRead, warmPdf, attFetchMissing, openAtt, closeAtt, drawAtt, avZoom, attShare, handleImport, exportBackup, exportCSV, restoreBackup, updCouple, openEditor, drawEditor, hrHint, readForm, closeModal, saveEditor } from "./modules/editor.js";
+import { phHTML, listHTML, sugList, renderShell, go, render } from "./modules/views.js";
+import { fxInitGlobal, fxAfterRender, fxStampBadge, fxThemeTransition, fxConfetti } from "./modules/ui-fx.js";
+
+/* ---------- registra hooks compartilhados ---------- */
+Object.assign(hooks, {
+  renderShell, render, go, invalidatePlaces,
+  markDirty, markImgDirty, syncSoon,
+  attGC, attFetchMissing,
+  fxThemeTransition, fxAfterRender, fxStampBadge, fxConfetti,
+  phHTML, findIt, openEditor, readForm, drawEditor,
+  getED: () => ED,
+  getAV: () => AV
+});
+
 /* ---------- eventos & bootstrap ---------- */
 const debouncedList = debounce(kind => { const l = $("#list"); if (l) l.innerHTML = listHTML(kind); }, 150);
 const debouncedSug = debounce(() => { const l = $("#sgl"); if (l) l.innerHTML = sugList(); }, 150);
@@ -165,23 +186,9 @@ document.addEventListener("click", async e => {
     case "chip": { const u = ui[t.dataset.k]; u.st = t.dataset.st; u.touched = true; u.n = 60; render(); break; }
     case "more": { const u = ui[KUI[t.dataset.k]]; u.n += 60; $("#list").innerHTML = listHTML(t.dataset.k); break; }
     case "torate": { const need = k => S.items.some(i => i.kind === k && i.status === "visto" && i.rating == null); if (need("filme")) { ui.filmes.st = "avaliar"; go("filmes"); } else if (need("rest")) { ui.rest.st = "avaliar"; go("rest"); } else if (need("show")) { ui.shows.st = "avaliar"; go("eventos"); } break; }
-    case "catalog": {
-      try {
-        toast("Baixando catálogo…");
-        const r = await loadCatalog();
-        ui.cat = `<b>${r.created}</b> filmes novos em “Quero ver” e <b>${r.enriched}</b> existentes enriquecidos com diretor, gênero e posição no ranking.`;
-        render(); toast("Catálogo atualizado");
-      } catch (err) { ui.cat = "Erro ao carregar catálogo: " + esc(err.message || err); render(); }
-      break;
-    }
-    case "catalogrm": { const rm = S.items.filter(i => i.src === "catalogo" && !i.edited && i.status === "quero" && !hasImg(i.id)); if (!rm.length) { toast("Nada para remover"); break; } if (await askConfirm(`${rm.length} filmes do catálogo que você não alterou serão removidos da lista.`, "Remover")) { const ids = new Set(rm.map(i => i.id)); S.items = S.items.filter(i => !ids.has(i.id)); save(); ui.cat = `${rm.length} itens removidos.`; render(); } break; }
     case "tmdb": enrichTMDB(false); break;
     case "tmdball": enrichTMDB(true); break;
     case "tmone": tmOne(); break;
-    case "imcount": imCount(); break;
-    case "imrun": imRun(); break;
-    case "imcancel": imStop = true; toast("Parando…"); break;
-    case "imundo": imUndo(); break;
     case "syin": syIn(); break;
     case "syout": syOut(); break;
     case "sycreate": syCreate(); break;
@@ -190,15 +197,12 @@ document.addEventListener("click", async e => {
     case "synow": syncSoon(0); toast("Sincronizando…"); break;
     case "syretry": SY.loading = null; SY.err = ""; syLoad(); syUi(); break;
     case "sycopy": try { await navigator.clipboard.writeText(SY.invite.url); toast("Link copiado"); } catch (e) { toast("Copie o link manualmente"); } break;
-    case "osmrun": osmRun(); break;
     case "osmfind": osmSearch("ed"); break;
     case "osmsearch": osmSearch("cfg"); break;
     case "osmpick": osmPick(+t.dataset.i); break;
     case "osmadd": osmAdd(+t.dataset.i); break;
-    case "osmcancel": osmStop = true; toast("Parando…"); break;
-    case "osmundo": osmUndo(); break;
     case "osmimgs": osmFetchPhotosBatch(); break;
-    case "osmimgstop": osmImgStop = true; toast("Parando…"); break;
+    case "osmimgstop": stopOsmImgBatch(); toast("Parando…"); break;
     case "setwhere": { const w = $("#f_where"); if (w) w.value = t.dataset.v; break; }
     case "txopen": openExplorer(t.dataset.tab); break;
     case "txclose": closeExplorer(); break;
@@ -214,7 +218,7 @@ document.addEventListener("click", async e => {
     case "backup": exportBackup(); break;
     case "csv": exportCSV(); break;
     case "settheme": setTheme(t.dataset.theme); break;
-    case "wipe": if (await askConfirm("Todos os filmes, restaurantes e fotos deste aparelho serão apagados. Faça um backup antes.", "Apagar tudo")) { S = { v: 1, names: S.names, items: [], lists: [], theme: S.theme, catalogV: 1 }; IMG_KEYS.clear(); ATT_KEYS.clear(); mediaCacheClear(); syReset(); await dbWrite("img", s => s.clear()); save(); ui.imp = ui.pst = ""; renderShell(); render(); toast("Tudo apagado"); } break;
+    case "wipe": if (await askConfirm("Todos os filmes, restaurantes, eventos e fotos deste aparelho serão apagados. Faça um backup antes.", "Apagar tudo")) { replaceState({ v: 1, names: S.names, items: [], lists: [], theme: S.theme }); IMG_KEYS.clear(); ATT_KEYS.clear(); mediaCacheClear(); syReset(); await dbWrite("img", s => s.clear()); save(); ui.imp = ""; renderShell(); render(); toast("Tudo apagado"); } break;
   }
 });
 
@@ -239,7 +243,7 @@ document.addEventListener("input", e => {
   if (t.dataset.rbairro !== undefined || t.dataset.rcuis !== undefined) { if (t.dataset.rbairro !== undefined) ui.rest.bairro = t.value; else ui.rest.cuis = t.value; ui.rest.n = 60; debouncedList("rest"); return; }
   if (t.dataset.fdir !== undefined || t.dataset.fcast !== undefined) { if (t.dataset.fdir !== undefined) ui.filmes.dir = t.value; else ui.filmes.cast = t.value; ui.filmes.n = 60; debouncedList("filme"); return; }
   if (t.dataset.sart !== undefined) { ui.shows.art = t.value; ui.shows.n = 60; debouncedList("show"); return; }
-  if (t.dataset.txq !== undefined && TX) { TX.q = t.value; clearTimeout(txT); txT = setTimeout(() => { TX.detail = null; TX.person = null; txLoad(true); }, 450); return; }
+  if (t.dataset.txq !== undefined && TX) { scheduleTxSearch(t.value); return; }
   if (t.id === "listAddQ" && LISTS) { LISTS.q = t.value; renderListCands(); return; }
   if (t.dataset.q) { const u = ui[t.dataset.q]; u.q = t.value; u.n = 60; debouncedList(KOF[t.dataset.q]); }
 });
@@ -255,10 +259,8 @@ document.addEventListener("change", async e => {
   if (t.id === "f_hr") { hrHint(); return; }
   if (t.dataset.genre) { ui.filmes.g = t.value; ui.filmes.n = 60; $("#list").innerHTML = listHTML("filme"); return; }
   if (t.dataset.sycode !== undefined) { SY.code = t.value; return; }
-  if (t.dataset.osf) { ui.osf[t.dataset.osf] = t.checked ? "1" : ""; return; }
-  if (t.dataset.imf) { ui.imf[t.dataset.imf] = t.type === "checkbox" ? (t.checked ? "1" : "") : t.value.trim(); return; }
   if (t.dataset.txf && TX) { TX.f[t.dataset.txf] = t.type === "checkbox" ? (t.checked ? "1" : "") : t.value; return; }
-  if (t.id === "tkey") { TMDBKEY = t.value.trim(); dbWrite("kv", st => st.put(TMDBKEY, "tmdbKey")); return; }
+  if (t.id === "tkey") { setTmdbKey(t.value.trim()); return; }
   if (t.dataset.sort) { const u = ui[t.dataset.sort]; u.sort = t.value; u.n = 60; $("#list").innerHTML = listHTML(KOF[t.dataset.sort]); return; }
   if (t.id === "nA" || t.id === "nB") { S.names = [$("#nA").value.trim() || "Eu", $("#nB").value.trim() || "Ela"]; save(); renderShell(); return; }
   if (t.dataset.att && t.files && t.files.length && ED) {
@@ -271,7 +273,6 @@ document.addEventListener("change", async e => {
   if (!t.files || !t.files.length) return;
   const files = [...t.files]; t.value = "";
   if (t.id === "fLB") { ui.imp = "Importando…"; render(); await handleImport(files); }
-  else if (t.id === "fPst") { ui.pst = "Processando imagens…"; render(); await handlePosters(files); }
   else if (t.id === "fRs") await restoreBackup(files[0]);
   else if (t.id === "fPh") {
     try {
@@ -289,11 +290,6 @@ document.addEventListener("change", async e => {
   await loadAll();
   if (S.items.some(i => (i.att || []).some(a => a.m === "application/pdf"))) setTimeout(warmPdf, 2500);
   applyTheme();
-  if (typeof fxInitGlobal === "function") fxInitGlobal();
+  fxInitGlobal();
   syBoot();
-  if (!S.catalogV) {
-    loadCatalog().then(cat => {
-      if (cat && cat.created) { render(); toast(`Catálogo carregado: ${cat.created} filmes em “Quero ver”`); }
-    }).catch(() => { });
-  }
 })();

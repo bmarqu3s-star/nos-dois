@@ -1,4 +1,8 @@
-/* ---------- Etapa 3: Mapa Leaflet, Roleta, Retrospectiva, Card Compartilhável, .ics e Rewatches ---------- */
+import { esc, norm, hash, fmt, fmtDate, todayStr, firstDir, isWant, itemKindLabel, brl, fmtRange, priceN, ohState, haversineKm, buildICS, buildBatchICS, computeRetro } from "../lib/pure.js";
+import { $, S, ui, ico, getTheme, hasImg, getImgBlob, imgTag, saveFocus, restoreFocus, toast, hooks } from "./state.js";
+import { places, ohPill } from "./osm.js";
+
+/* ---------- Mapa Leaflet, Roleta, Retrospectiva, Card Compartilhável, .ics, Listas e Rewatches ---------- */
 
 /* 1. Mapa interativo de restaurantes (Leaflet lazy) */
 let LEAFLET_P = null, REST_MAP = null, REST_LAYER = null;
@@ -26,7 +30,7 @@ function loadLeaflet() {
   });
   return LEAFLET_P;
 }
-function unmountRestMap() {
+export function unmountRestMap() {
   if (REST_MAP) { try { REST_MAP.remove(); } catch (e) { } REST_MAP = null; REST_LAYER = null; }
 }
 function mapFilteredPlaces() {
@@ -42,7 +46,7 @@ function mapFilteredPlaces() {
   if (f.near && f.user) list = list.filter(p => p._dist != null && p._dist <= (f.radius || 5)).sort((a, b) => a._dist - b._dist);
   return list;
 }
-function restMapHTML() {
+export function restMapHTML() {
   const f = ui.map, list = mapFilteredPlaces();
   const totalGeo = [...places().values()].filter(p => p.osm && p.osm.lat != null).length;
   const chips = [["all", "Todos"], ["visto", "Já fomos"], ["quero", "Quero ir"], ["open", "Abertos agora"]];
@@ -54,13 +58,13 @@ function restMapHTML() {
   </div>
   ${totalGeo ? `<div id="restMap" class="rest-map"><p class="muted" style="padding:48px 16px;text-align:center">Carregando mapa…</p></div>
   <div class="cleg" style="margin-top:8px">
-    <span><i style="background:#2E7D4F"></i>Já fomos</span>
-    <span><i style="background:#6E1B33"></i>Quero ir</span>
-    <span><i style="background:#B9E3A0;border:2px solid #1F6A3E"></i>Aberto agora</span>
+    <span><i style="background:var(--food)"></i>Já fomos</span>
+    <span><i style="background:var(--film)"></i>Quero ir</span>
+    <span><i style="background:var(--gold);border:2px solid var(--foodT)"></i>Aberto agora</span>
     <span class="muted">${list.length} ${list.length === 1 ? "lugar" : "lugares"} no mapa</span>
-  </div>` : `<div class="empty"><p class="muted">Nenhum restaurante com localização do OpenStreetMap ainda. Use <b>Importar de Curitiba</b> ou busque um lugar pelo nome ao cadastrar.</p></div>`}`;
+  </div>` : `<div class="empty"><p class="muted">Nenhum restaurante com localização do OpenStreetMap ainda. Busque um lugar pelo nome ao cadastrar ou em <b>Ajustes › Restaurantes</b>.</p></div>`}`;
 }
-async function mountRestMap() {
+export async function mountRestMap() {
   const host = $("#restMap");
   if (!host) return;
   try {
@@ -68,22 +72,23 @@ async function mountRestMap() {
     if (!$("#restMap")) return;
     unmountRestMap();
     host.innerHTML = "";
-    const f = ui.map, list = mapFilteredPlaces();
+    const f = ui.map, list = mapFilteredPlaces(), t = getTheme(), v = t.v;
     const center = f.user ? [f.user.lat, f.user.lon] : [-25.4284, -49.2733];
     REST_MAP = L.map(host, { zoomControl: true }).setView(center, f.near ? 14 : 13);
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+    const tileStyle = t.dark ? "dark_all" : "voyager";
+    L.tileLayer(`https://{s}.basemaps.cartocdn.com/rastertiles/${tileStyle}/{z}/{x}/{y}{r}.png`, {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO',
       maxZoom: 19
     }).addTo(REST_MAP);
     REST_LAYER = L.layerGroup().addTo(REST_MAP);
     if (f.user) {
-      L.circleMarker([f.user.lat, f.user.lon], { radius: 9, fillColor: "#2A0F18", color: "#FBF3DC", weight: 3, fillOpacity: 1 }).addTo(REST_LAYER).bindPopup("<b>Vocês estão aqui</b>");
+      L.circleMarker([f.user.lat, f.user.lon], { radius: 9, fillColor: v.ink, color: v.bg, weight: 3, fillOpacity: 1 }).addTo(REST_LAYER).bindPopup("<b>Vocês estão aqui</b>");
     }
     const bounds = [];
     for (const p of list.slice(0, 600)) {
       const visited = p.visits.length > 0, isOpen = p._o && p._o.known && p._o.open;
-      const fill = visited ? "#2E7D4F" : "#6E1B33";
-      const stroke = isOpen ? "#B9E3A0" : "#FBF3DC";
+      const fill = visited ? v.food : v.film;
+      const stroke = isOpen ? v.gold : v.bg;
       const mk = L.circleMarker([p.osm.lat, p.osm.lon], { radius: visited ? 9 : 7, fillColor: fill, color: stroke, weight: isOpen ? 3.5 : 2, fillOpacity: 0.92 });
       const distTxt = p._dist != null ? ` · ${p._dist < 1 ? Math.round(p._dist * 1000) + " m" : p._dist.toFixed(1).replace(".", ",") + " km"}` : "";
       const pop = `<div class="mpop"><b>${esc(p.title)}</b><small>${esc([p.cuisine, p.where, p.price].filter(Boolean).join(" · "))}${distTxt}</small><div style="margin:6px 0">${ohPill(p)}${p.avg != null ? ` <span class="pill">★ ${fmt(Math.round(p.avg * 10) / 10)}</span>` : ""}</div><button type="button" class="btn sm primary" data-act="open" data-id="${p.open.id}">Abrir ficha</button></div>`;
@@ -100,15 +105,15 @@ async function mountRestMap() {
     if (host) host.innerHTML = `<p class="muted" style="padding:36px 16px;text-align:center">${esc(e.message || "Mapa indisponível offline.")}</p>`;
   }
 }
-function mapFindNearMe() {
-  if (ui.map.near) { ui.map.near = false; render(); return; }
+export function mapFindNearMe() {
+  if (ui.map.near) { ui.map.near = false; hooks.render(); return; }
   if (!navigator.geolocation) { toast("Geolocalização não suportada neste aparelho"); return; }
   toast("Localizando vocês…");
   navigator.geolocation.getCurrentPosition(
     pos => {
       ui.map.user = { lat: pos.coords.latitude, lon: pos.coords.longitude };
       ui.map.near = true;
-      render();
+      hooks.render();
     },
     () => toast("Não consegui obter a localização. Libere a permissão no navegador."),
     { enableHighAccuracy: false, timeout: 9000, maximumAge: 120000 }
@@ -116,8 +121,8 @@ function mapFindNearMe() {
 }
 
 /* 2. Roleta "O que vamos fazer hoje?" */
-let ROUL = null;
-function openRoulette(kind = "all") {
+export let ROUL = null;
+export function openRoulette(kind = "all") {
   ROUL = { kind, filmMode: "want", restOpen: true, restMaxP: 2, restNov: false, spinning: false, pick: null, previewTitle: "" };
   const ov = $("#feat");
   saveFocus(ov);
@@ -146,7 +151,7 @@ function roulettePool() {
   }
   return pool;
 }
-function drawRoulette() {
+export function drawRoulette() {
   const R = ROUL, ov = $("#feat"); if (!R || !ov) return;
   const pool = roulettePool();
   const kinds = [["all", "Qualquer"], ["filme", "Filme"], ["rest", "Restaurante"], ["show", "Evento"]];
@@ -162,7 +167,7 @@ function drawRoulette() {
   if (R.spinning) {
     resHTML = `<div class="roul-box spinning"><p class="eyebrow">Sorteando entre ${pool.length} opções…</p><h2 id="roulSpin">${esc(R.previewTitle || "…")}</h2></div>`;
   } else if (R.pick) {
-    const it = R.pick, media = hasImg(it.id) ? imgTag(it.id, "thumb") : phHTML(it, "thumb");
+    const it = R.pick, media = hasImg(it.id) ? imgTag(it.id, "thumb") : hooks.phHTML(it, "thumb");
     const sub = it.kind === "filme" ? [it.year, firstDir(it.director), it.tm && it.tm.prov && (it.tm.prov.flat || []).slice(0, 2).join(", ")].filter(Boolean).join(" · ")
       : it.kind === "rest" ? [it.cuisine, it.where, it.price].filter(Boolean).join(" · ")
       : [it.etype, it.where, fmtRange(it)].filter(Boolean).join(" · ");
@@ -179,7 +184,7 @@ function drawRoulette() {
     <div class="acts"><span class="grow"></span><button type="button" class="btn primary" data-act="roulspin" ${!pool.length || R.spinning ? "disabled" : ""}>${ico("dice", 18)} Sortear agora</button></div>
   </div>`;
 }
-function spinRoulette() {
+export function spinRoulette() {
   const R = ROUL; if (!R || R.spinning) return;
   const pool = roulettePool();
   if (!pool.length) { toast("Nenhuma opção com esses filtros"); return; }
@@ -196,7 +201,7 @@ function spinRoulette() {
     if (step >= total) {
       R.spinning = false; R.pick = winner;
       drawRoulette();
-      if (typeof fxConfetti === "function") fxConfetti();
+      if (typeof hooks.fxConfetti === "function") hooks.fxConfetti();
     } else {
       setTimeout(tick, 45 + step * 14);
     }
@@ -205,7 +210,7 @@ function spinRoulette() {
 }
 
 /* 3. Retrospectiva & Sintonia do Casal ("Nosso Ano") */
-let RETRO = null;
+export let RETRO = null;
 function retroYears() {
   const ys = new Set([todayStr().slice(0, 4)]);
   for (const i of S.items) {
@@ -222,7 +227,7 @@ function syntonyLabel(s) {
   if (s >= 55) return "Gostos complementares";
   return "Debates acalorados!";
 }
-function openRetro(year) {
+export function openRetro(year) {
   const ys = retroYears();
   RETRO = { year: year || ys[0] || todayStr().slice(0, 4), years: ys };
   const ov = $("#feat");
@@ -231,7 +236,7 @@ function openRetro(year) {
   drawRetro();
   setTimeout(() => ov.querySelector('[data-act="featclose"]')?.focus(), 20);
 }
-function drawRetro() {
+export function drawRetro() {
   const R = RETRO, ov = $("#feat"); if (!R || !ov) return;
   const st = computeRetro(S.items, R.year), N = S.names.map(esc);
   const pills = arr => arr.length ? arr.map(([k, n]) => `<span class="pchip">${esc(k)} <b>${n}</b></span>`).join("") : '<span class="muted" style="font-size:13px">—</span>';
@@ -280,7 +285,7 @@ function drawRetro() {
     <div class="acts">${st.counts.total > 0 ? `<button type="button" class="btn primary" data-act="shareretro" data-y="${esc(R.year)}">${ico("share", 16)} Compartilhar retrospectiva</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-act="featclose">Fechar</button></div>
   </div>`;
 }
-function closeFeat() {
+export function closeFeat() {
   const ov = $("#feat");
   ROUL = null; RETRO = null; LISTS = null;
   ov.hidden = true;
@@ -288,7 +293,7 @@ function closeFeat() {
   restoreFocus(ov);
 }
 
-/* 4. Card compartilhável (WhatsApp / Instagram Stories via Canvas) */
+/* 4. Card compartilhável (adaptado ao tema ativo) */
 function drawRoundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
@@ -324,28 +329,29 @@ async function shareCanvasBlob(canvas, filename, title) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   toast("Card salvo como imagem PNG");
 }
-async function shareItemCard(itemId) {
-  const it = findIt(itemId); if (!it) return;
+
+export async function shareItemCard(itemId) {
+  const it = hooks.findIt(itemId); if (!it) return;
   toast("Gerando card…");
-  const W = 1080, H = 1920;
+  const t = getTheme(), v = t.v, W = 1080, H = 1920;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d");
-  /* Fundo Caldeirão */
-  ctx.fillStyle = "#FBF3DC"; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#2E7D4F"; ctx.fillRect(0, 0, W, 170);
-  ctx.fillStyle = "#1E5A38"; ctx.fillRect(0, 170, W, 8);
-  /* Cabeçalho marca */
-  ctx.fillStyle = "#FBF3DC"; ctx.font = "800 54px 'Bricolage Grotesque', system-ui, sans-serif";
-  ctx.fillText("Nós Dois", 72, 108);
-  ctx.font = "600 28px Manrope, system-ui, sans-serif"; ctx.fillStyle = "#C6E6CC";
-  ctx.fillText(`${S.names[0]} & ${S.names[1]}`, 72, 146);
-  /* Moldura principal com sombra offset Caldeirão */
-  const cx = 72, cy = 240, cw = W - 144, ch = 1480;
-  ctx.fillStyle = "#6E1B33"; drawRoundRect(ctx, cx + 16, cy + 16, cw, ch, 36); ctx.fill();
-  ctx.fillStyle = "#FFF9E8"; drawRoundRect(ctx, cx, cy, cw, ch, 36); ctx.fill();
-  ctx.strokeStyle = "#6E1B33"; ctx.lineWidth = 8; ctx.stroke();
 
-  /* Imagem / pôster */
+  ctx.fillStyle = v.bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = v.chrome; ctx.fillRect(0, 0, W, 170);
+  ctx.fillStyle = v.chromeLine; ctx.fillRect(0, 170, W, 8);
+
+  ctx.fillStyle = v.chromeInk; ctx.font = `800 54px ${t.serif}`;
+  ctx.fillText("Nós Dois", 72, 108);
+  ctx.font = `600 28px ${t.sans}`; ctx.fillStyle = v.chromeMuted;
+  ctx.fillText(`${S.names[0]} & ${S.names[1]}`, 72, 146);
+
+  const cx = 72, cy = 240, cw = W - 144, ch = 1480;
+  ctx.fillStyle = t.dark ? "rgba(0,0,0,0.45)" : v.film;
+  drawRoundRect(ctx, cx + 14, cy + 14, cw, ch, 36); ctx.fill();
+  ctx.fillStyle = v.surface; drawRoundRect(ctx, cx, cy, cw, ch, 36); ctx.fill();
+  ctx.strokeStyle = t.dark ? v.line : v.film; ctx.lineWidth = t.dark ? 4 : 8; ctx.stroke();
+
   const ix = cx + 44, iy = cy + 44, iw = cw - 88, ih = it.kind === "rest" ? 640 : 860;
   ctx.save();
   drawRoundRect(ctx, ix, iy, iw, ih, 24); ctx.clip();
@@ -364,61 +370,58 @@ async function shareItemCard(itemId) {
     }
   }
   if (!drew) {
-    const g = CUR.gr[hash(it.title + it.kind) % CUR.gr.length];
+    const g = t.gr[hash(it.title + it.kind) % t.gr.length];
     const gr = ctx.createLinearGradient(ix, iy, ix + iw, iy + ih);
     gr.addColorStop(0, g[0]); gr.addColorStop(1, g[1]);
     ctx.fillStyle = gr; ctx.fillRect(ix, iy, iw, ih);
-    ctx.fillStyle = "rgba(251,243,220,.35)"; ctx.font = "800 180px 'Bricolage Grotesque', system-ui, sans-serif";
+    ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.font = `800 180px ${t.serif}`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const ini = (it.title || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
     ctx.fillText(ini, ix + iw / 2, iy + ih / 2);
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   }
   ctx.restore();
-  drawRoundRect(ctx, ix, iy, iw, ih, 24); ctx.strokeStyle = "#6E1B33"; ctx.lineWidth = 5; ctx.stroke();
+  drawRoundRect(ctx, ix, iy, iw, ih, 24); ctx.strokeStyle = t.dark ? v.line : v.film; ctx.lineWidth = 4; ctx.stroke();
 
-  /* Selo de nota adesivo */
   if (it.rating != null) {
     ctx.save();
     ctx.translate(ix + iw - 92, iy + 92); ctx.rotate(-0.14);
-    ctx.fillStyle = "#6E1B33"; ctx.beginPath(); ctx.arc(8, 8, 76, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#FBF3DC"; ctx.strokeStyle = "#6E1B33"; ctx.lineWidth = 6;
+    ctx.fillStyle = t.dark ? "rgba(0,0,0,0.45)" : v.bdgInk; ctx.beginPath(); ctx.arc(8, 8, 76, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = v.bdgBg; ctx.strokeStyle = v.bdgInk; ctx.lineWidth = 6;
     ctx.beginPath(); ctx.arc(0, 0, 76, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#6E1B33"; ctx.font = "800 54px Manrope, system-ui, sans-serif";
+    ctx.fillStyle = v.bdgInk; ctx.font = `800 54px ${t.sans}`;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(fmt(it.rating), 0, 2);
     ctx.restore();
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   }
 
-  /* Categoria + título + metadados */
   let y = iy + ih + 64;
-  const kindCol = it.kind === "rest" ? "#2E7D4F" : it.kind === "show" ? "#8A5A00" : "#6E1B33";
-  ctx.fillStyle = kindCol; ctx.font = "800 28px Manrope, system-ui, sans-serif";
+  const kindCol = it.kind === "rest" ? v.foodT : it.kind === "show" ? v.showT : v.filmT;
+  ctx.fillStyle = kindCol; ctx.font = `800 28px ${t.sans}`;
   ctx.fillText((itemKindLabel(it) || "").toUpperCase() + (it.date ? " · " + fmtRange(it) : ""), ix, y);
   y += 66;
-  ctx.fillStyle = "#2A0F18"; ctx.font = "800 58px 'Bricolage Grotesque', system-ui, sans-serif";
+  ctx.fillStyle = v.ink; ctx.font = `800 58px ${t.serif}`;
   const tLines = wrapLines(ctx, it.title || "", iw, 2);
   for (const ln of tLines) { ctx.fillText(ln, ix, y); y += 68; }
   const sub = it.kind === "filme" ? [it.year, firstDir(it.director), it.genre].filter(Boolean).join(" · ")
     : it.kind === "rest" ? [it.cuisine, it.where, it.price].filter(Boolean).join(" · ")
     : [it.etype, it.where, it.city].filter(Boolean).join(" · ");
   if (sub) {
-    ctx.fillStyle = "#6A4A52"; ctx.font = "600 30px Manrope, system-ui, sans-serif";
+    ctx.fillStyle = v.muted; ctx.font = `600 30px ${t.sans}`;
     ctx.fillText(wrapLines(ctx, sub, iw, 1)[0] || "", ix, y);
     y += 54;
   }
 
-  /* Notas individuais */
   if (it.ra != null || it.rb != null || it.rating != null) {
     y += 10;
     const bw = (iw - 24) / 2, bh = 110;
     const drawScoreBox = (x, label, val) => {
-      ctx.fillStyle = "#F0E4C4"; drawRoundRect(ctx, x, y, bw, bh, 20); ctx.fill();
-      ctx.strokeStyle = "#E0CFA0"; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = "#6A4A52"; ctx.font = "700 26px Manrope, system-ui, sans-serif";
+      ctx.fillStyle = v.surface2; drawRoundRect(ctx, x, y, bw, bh, 20); ctx.fill();
+      ctx.strokeStyle = v.line; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = v.muted; ctx.font = `700 26px ${t.sans}`;
       ctx.fillText(label, x + 24, y + 44);
-      ctx.fillStyle = "#6E1B33"; ctx.font = "800 44px 'Bricolage Grotesque', system-ui, sans-serif";
+      ctx.fillStyle = v.filmT; ctx.font = `800 44px ${t.serif}`;
       ctx.fillText(val != null ? fmt(val) + " / 10" : "—", x + 24, y + 92);
     };
     drawScoreBox(ix, S.names[0], it.ra);
@@ -426,66 +429,65 @@ async function shareItemCard(itemId) {
     y += bh + 36;
   }
 
-  /* Comentário curto */
   if (it.notes) {
-    ctx.fillStyle = "#2A0F18"; ctx.font = "500 30px Manrope, system-ui, sans-serif";
+    ctx.fillStyle = v.ink; ctx.font = `500 30px ${t.sans}`;
     const nLines = wrapLines(ctx, "“" + it.notes.trim() + "”", iw, 3);
     for (const ln of nLines) { if (y < cy + ch - 40) { ctx.fillText(ln, ix, y); y += 42; } }
   }
 
-  /* Rodapé */
-  ctx.fillStyle = "#6A4A52"; ctx.font = "600 26px Manrope, system-ui, sans-serif";
+  ctx.fillStyle = v.muted; ctx.font = `600 26px ${t.sans}`;
   ctx.textAlign = "center";
   ctx.fillText("nos-dois · diário a dois de cinema, mesa & eventos", W / 2, H - 76);
   const slug = norm(it.title || "card").replace(/\s+/g, "-").slice(0, 40) || "card";
   await shareCanvasBlob(c, `nos-dois-${slug}.png`, it.title || "Nós Dois");
 }
 
-async function shareRetroCard(year) {
+export async function shareRetroCard(year) {
   const st = computeRetro(S.items, year);
   toast("Gerando card da retrospectiva…");
-  const W = 1080, H = 1920;
+  const t = getTheme(), v = t.v, W = 1080, H = 1920;
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const ctx = c.getContext("2d");
-  ctx.fillStyle = "#FBF3DC"; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#2E7D4F"; ctx.fillRect(0, 0, W, 240);
-  ctx.fillStyle = "#FBF3DC"; ctx.font = "800 68px 'Bricolage Grotesque', system-ui, sans-serif";
+
+  ctx.fillStyle = v.bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = v.chrome; ctx.fillRect(0, 0, W, 240);
+  ctx.fillStyle = v.chromeInk; ctx.font = `800 68px ${t.serif}`;
   ctx.fillText(`Nosso Ano · ${year}`, 72, 134);
-  ctx.fillStyle = "#C6E6CC"; ctx.font = "600 32px Manrope, system-ui, sans-serif";
+  ctx.fillStyle = v.chromeMuted; ctx.font = `600 32px ${t.sans}`;
   ctx.fillText(`${S.names[0]} & ${S.names[1]}`, 72, 192);
 
-  const box = (x, y, w, h, title, val, col = "#6E1B33") => {
-    ctx.fillStyle = "#6E1B33"; drawRoundRect(ctx, x + 10, y + 10, w, h, 28); ctx.fill();
-    ctx.fillStyle = "#FFF9E8"; drawRoundRect(ctx, x, y, w, h, 28); ctx.fill();
-    ctx.strokeStyle = "#6E1B33"; ctx.lineWidth = 6; ctx.stroke();
-    ctx.fillStyle = col; ctx.font = "800 76px 'Bricolage Grotesque', system-ui, sans-serif";
+  const box = (x, y, w, h, title, val, col = v.filmT) => {
+    ctx.fillStyle = t.dark ? "rgba(0,0,0,0.45)" : v.film;
+    drawRoundRect(ctx, x + 10, y + 10, w, h, 28); ctx.fill();
+    ctx.fillStyle = v.surface; drawRoundRect(ctx, x, y, w, h, 28); ctx.fill();
+    ctx.strokeStyle = t.dark ? v.line : v.film; ctx.lineWidth = t.dark ? 4 : 6; ctx.stroke();
+    ctx.fillStyle = col; ctx.font = `800 76px ${t.serif}`;
     ctx.fillText(String(val), x + 36, y + 104);
-    ctx.fillStyle = "#6A4A52"; ctx.font = "700 28px Manrope, system-ui, sans-serif";
+    ctx.fillStyle = v.muted; ctx.font = `700 28px ${t.sans}`;
     ctx.fillText(title, x + 36, y + 154);
   };
   const cw = (W - 144 - 32) / 2;
-  box(72, 300, cw, 196, "filmes vistos", st.counts.filmes + (st.counts.rewatches ? ` (+${st.counts.rewatches}↻)` : ""), "#6E1B33");
-  box(72 + cw + 32, 300, cw, 196, "restaurantes", st.counts.rest, "#2E7D4F");
-  box(72, 530, cw, 196, "eventos vividos", st.counts.shows, "#8A5A00");
-  box(72 + cw + 32, 530, cw, 196, "média do casal", st.avgCouple != null ? fmt(Math.round(st.avgCouple * 10) / 10) : "—", "#2A0F18");
+  box(72, 300, cw, 196, "filmes vistos", st.counts.filmes + (st.counts.rewatches ? ` (+${st.counts.rewatches}↻)` : ""), v.filmT);
+  box(72 + cw + 32, 300, cw, 196, "restaurantes", st.counts.rest, v.foodT);
+  box(72, 530, cw, 196, "eventos vividos", st.counts.shows, v.showT);
+  box(72 + cw + 32, 530, cw, 196, "média do casal", st.avgCouple != null ? fmt(Math.round(st.avgCouple * 10) / 10) : "—", v.ink);
 
-  /* Card Sintonia */
   const sy = 780, sh = 320;
-  ctx.fillStyle = "#6E1B33"; drawRoundRect(ctx, 84, sy + 12, W - 144, sh, 32); ctx.fill();
-  ctx.fillStyle = "#B9E3A0"; drawRoundRect(ctx, 72, sy, W - 144, sh, 32); ctx.fill();
-  ctx.strokeStyle = "#6E1B33"; ctx.lineWidth = 6; ctx.stroke();
-  ctx.fillStyle = "#2A0F18"; ctx.font = "800 32px Manrope, system-ui, sans-serif";
+  ctx.fillStyle = t.dark ? "rgba(0,0,0,0.45)" : v.film;
+  drawRoundRect(ctx, 84, sy + 12, W - 144, sh, 32); ctx.fill();
+  ctx.fillStyle = v.gold; drawRoundRect(ctx, 72, sy, W - 144, sh, 32); ctx.fill();
+  ctx.strokeStyle = t.dark ? v.line : v.film; ctx.lineWidth = t.dark ? 4 : 6; ctx.stroke();
+  ctx.fillStyle = v.onGold; ctx.font = `800 32px ${t.sans}`;
   ctx.fillText("SINTONIA DO CASAL", 116, sy + 72);
-  ctx.font = "800 120px 'Bricolage Grotesque', system-ui, sans-serif"; ctx.fillStyle = "#6E1B33";
+  ctx.font = `800 120px ${t.serif}`; ctx.fillStyle = v.onGold;
   ctx.fillText(st.syntony != null ? st.syntony + "%" : "—", 116, sy + 204);
-  ctx.fillStyle = "#2A0F18"; ctx.font = "700 34px Manrope, system-ui, sans-serif";
+  ctx.fillStyle = v.onGold; ctx.font = `700 34px ${t.sans}`;
   ctx.fillText(syntonyLabel(st.syntony), 116, sy + 266);
 
-  /* Destaques */
   let dy = 1170;
   const sec = (label, text) => {
-    ctx.fillStyle = "#6E1B33"; ctx.font = "800 28px Manrope, system-ui, sans-serif"; ctx.fillText(label.toUpperCase(), 72, dy); dy += 48;
-    ctx.fillStyle = "#2A0F18"; ctx.font = "700 38px 'Bricolage Grotesque', system-ui, sans-serif";
+    ctx.fillStyle = v.filmT; ctx.font = `800 28px ${t.sans}`; ctx.fillText(label.toUpperCase(), 72, dy); dy += 48;
+    ctx.fillStyle = v.ink; ctx.font = `700 38px ${t.serif}`;
     ctx.fillText(wrapLines(ctx, text, W - 144, 1)[0] || "—", 72, dy); dy += 76;
   };
   if (st.bestItem) sec("Melhor nota do ano", `${st.bestItem.title} (★ ${fmt(st.bestItem.rating)})`);
@@ -493,7 +495,7 @@ async function shareRetroCard(year) {
   if (st.topCuisines.length) sec("Cozinhas favoritas", st.topCuisines.slice(0, 3).map(g => g[0]).join(" · "));
   if (st.showSpend) sec("Investido em eventos", brl(st.showSpend));
 
-  ctx.fillStyle = "#6A4A52"; ctx.font = "600 28px Manrope, system-ui, sans-serif"; ctx.textAlign = "center";
+  ctx.fillStyle = v.muted; ctx.font = `600 28px ${t.sans}`; ctx.textAlign = "center";
   ctx.fillText("Nós Dois · Retrospectiva " + year, W / 2, H - 80);
   await shareCanvasBlob(c, `nos-dois-retrospectiva-${year}.png`, `Nós Dois — Retrospectiva ${year}`);
 }
@@ -506,13 +508,13 @@ function downloadICS(filename, ics, okMsg) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   toast(okMsg);
 }
-function exportICS(itemId) {
-  const it = findIt(itemId);
+export function exportICS(itemId) {
+  const it = hooks.findIt(itemId);
   if (!it || !it.date) { toast("Defina uma data primeiro"); return; }
   const slug = norm(it.title || "evento").replace(/\s+/g, "-").slice(0, 40) || "evento";
   downloadICS(`${slug}.ics`, buildICS(it), "Evento exportado (.ics)");
 }
-function exportAgendaICS() {
+export function exportAgendaICS() {
   const today = todayStr();
   let list = S.items.filter(i => i.status === "quero" && i.date && i.date >= today).sort((a, b) => a.date.localeCompare(b.date));
   if (!list.length) list = S.items.filter(i => i.status === "quero" && i.date).sort((a, b) => a.date.localeCompare(b.date));
@@ -520,9 +522,9 @@ function exportAgendaICS() {
   downloadICS(`nos-dois-agenda-${today}.ics`, buildBatchICS(list), `${list.length} ${list.length === 1 ? "programa exportado" : "programas exportados"} (.ics)`);
 }
 
-/* 7. Listas / Coleções temáticas */
-let LISTS = null;
-function openLists(activeId = null) {
+/* 6. Listas / Coleções temáticas */
+export let LISTS = null;
+export function openLists(activeId = null) {
   LISTS = { activeId, q: "" };
   const ov = $("#feat");
   saveFocus(ov);
@@ -536,13 +538,13 @@ function listCandsHTML(cur) {
   const cands = S.items.filter(i => !(cur.ids || []).includes(i.id) && norm(i.title + " " + (i.where || "") + " " + (i.cuisine || "")).includes(qn)).slice(0, 8);
   return cands.length ? `<div class="osmhits" style="margin:-6px 0 14px">${cands.map(c => `<button type="button" class="osmhit" data-act="listadditem" data-lid="${cur.id}" data-id="${c.id}"><b>${esc(c.title)}</b><small>${esc([itemKindLabel(c), c.year || c.cuisine || c.etype, c.where].filter(Boolean).join(" · "))}</small></button>`).join("")}</div>` : "";
 }
-function renderListCands() {
+export function renderListCands() {
   const host = $("#listCands");
   if (!host || !LISTS || !LISTS.activeId) return;
   const cur = (S.lists || []).find(x => x.id === LISTS.activeId);
   if (cur) host.innerHTML = listCandsHTML(cur);
 }
-function drawLists() {
+export function drawLists() {
   const L = LISTS, ov = $("#feat"); if (!L || !ov) return;
   const lists = S.lists || [];
   if (L.activeId) {
@@ -561,8 +563,9 @@ function drawLists() {
     </div>`;
     return;
   }
+  const itemIds = new Set(S.items.map(i => i.id));
   const cards = lists.map(l => {
-    const cnt = (l.ids || []).filter(id => S.items.some(i => i.id === id)).length;
+    const cnt = (l.ids || []).filter(id => itemIds.has(id)).length;
     return `<div class="lcard" role="button" tabindex="0" data-act="listopen" data-lid="${l.id}"><div class="info"><b>${esc(l.name)}</b><small>${esc(l.desc || "Coleção temática")}</small></div><span class="pill">${cnt} ${cnt === 1 ? "item" : "itens"}</span></div>`;
   }).join("");
   ov.innerHTML = `<div class="sheet" style="max-width:560px">
@@ -576,8 +579,8 @@ function drawLists() {
   </div>`;
 }
 
-/* 6. Rewatches para filmes */
-function rewatchesHTML(it) {
+/* 7. Rewatches para filmes */
+export function rewatchesHTML(it) {
   const rws = it.rewatches || [];
   const rows = rws.map((r, idx) => `<div class="attrow"><span class="attic" style="color:var(--filmT)">${ico("repeat", 16)}</span><span class="attn" style="cursor:default">${esc(fmtDate(r.date) || "Sem data")}${r.where ? " · " + esc(r.where) : ""}${r.notes ? " — " + esc(r.notes) : ""}</span><button type="button" class="x" data-act="rwrm" data-i="${idx}" aria-label="Remover rewatch">✕</button></div>`).join("");
   return `<div class="card2" style="margin:0 0 14px;padding:12px 14px">

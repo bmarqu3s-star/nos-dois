@@ -15,6 +15,7 @@
     "deploy:site": "node scripts/build.mjs && npx firebase-tools deploy --only hosting"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.65.1",
+    "esbuild": "^0.28.2"
   }
 }
