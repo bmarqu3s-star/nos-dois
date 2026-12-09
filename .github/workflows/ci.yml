@@ -56,6 +56,9 @@ jobs:
     needs: [test-and-build, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      HAS_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+      HAS_PROJECT: ${{ secrets.FIREBASE_PROJECT_ID != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -74,7 +77,7 @@ jobs:
         run: npm run build
 
       - name: Deploy to Firebase Hosting (when secrets are configured)
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' && secrets.FIREBASE_PROJECT_ID != '' }}
+        if: env.HAS_SA == 'true' && env.HAS_PROJECT == 'true'
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
